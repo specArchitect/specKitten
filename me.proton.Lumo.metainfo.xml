@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>me.proton.Lumo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Lumo</name>
+  <summary>Private AI assistant by Proton</summary>
+  <developer_name>Proton AG</developer_name>
+  <description>
+    <p>Lumo is a privacy-first AI assistant from Proton. Conversations are protected by zero-access encryption, chat history is never used for model training, and Ghost mode keeps chats off the record entirely.</p>
+    <p>The desktop app embeds the official Lumo web experience in a native window, with system integration: tray icon with quick show/hide, desktop notifications, global quick-ask, voice input, file uploads via the system file chooser, and proton-lumo:// deep links. Connectors let Lumo work with your own services (e.g. Slack) under per-tool approval settings.</p>
+  </description>
+  <launchable type="desktop-id">me.proton.Lumo.desktop</launchable>
+  <url type="homepage">https://proton.me/lumo</url>
+  <url type="bugtracker">https://github.com/ProtonLumo/lumo-desktop/issues</url>
+  <releases>
+    <release version="0.5.9" date="2026-11-17"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>lumo-desktop</binary>
+    <mediatype>application/x-xdg-protocol-vnd.proton-lumo</mediatype>
+  </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Main chat window</caption>
+      <!-- TODO: real screenshot needed before any submission; capture from local build -->
+    </screenshot>
+  </screenshots>
+</component>

@@ -1,0 +1,4 @@
+
+# flatpak-builder build state — never publish
+/.flatpak-builder/
+/build-dir/

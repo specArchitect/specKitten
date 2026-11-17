@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Lumo
+GenericName=Private AI Assistant
+Comment=Lumo: your private assistant
+Exec=lumo-desktop %u
+StartupWMClass=lumo-desktop
+Icon=me.proton.Lumo
+Terminal=false
+Categories=Office;Development;
+MimeType=x-scheme-handler/proton-lumo;
+Keywords=lumo;ai;assistant;proton;chat;private;
+X-Flatpak-RenamedFrom=lumo.desktop;
