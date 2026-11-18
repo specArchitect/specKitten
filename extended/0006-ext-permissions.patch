@@ -1,0 +1,30 @@
+--- /dev/null
++++ b/src-tauri/permissions/extended.toml
+@@ -0,0 +1,15 @@
++# Extended flavor: menu and navigation permissions.
++# Same schema as desktop.toml; these commands exist only in builds with the
++# `extended` cargo feature, and the capability file lists them under a
++# cfg-equivalent comment. Kept in this dedicated file so the patch series can
++# drop/restore it as one unit.
++
++[[permission]]
++identifier = "allow-ext-toggle-menu"
++description = "Toggle the extended menubar from the main webview."
++commands.allow = ["ext_toggle_menu"]
++
++[[permission]]
++identifier = "allow-ext-toggle-fullscreen"
++description = "Toggle fullscreen from the extended navigation shortcuts."
++commands.allow = ["ext_toggle_fullscreen"]
+--- a/src-tauri/capabilities/default.json
++++ b/src-tauri/capabilities/default.json
+@@ -56,6 +56,8 @@
+     "allow-pick-directory",
+     "dialog:default",
+     "log:default",
+-    "deep-link:default"
++    "deep-link:default",
++    "allow-ext-toggle-menu",
++    "allow-ext-toggle-fullscreen"
+   ]
+ }

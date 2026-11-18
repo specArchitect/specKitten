@@ -1,0 +1,148 @@
+diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
+new file mode 100644
+index 0000000..2868f23
+--- /dev/null
++++ b/webview/bridges/ext-menu.ts
+@@ -0,0 +1,41 @@
++/**
++ * Extended flavor: menu + UI-CSS bridges (,,, ).
++ *
++ * Injected into the main Lumo webview. Inert on vanilla builds because the
++ * Rust side never registers the ext commands and never injects this script.
++ *
++ *  - Alt (tap, no other modifiers): toggle the native menubar.
++ *    Rationale: Alt activates menubars on Windows/GNOME; the tap pattern
++ *    matches the platform idiom without stealing Alt+letter accelerators
++ *    when the menu is visible.
++ */
++
++import { tauriInvoke } from '../shared/tauri';
++
++(function () {
++  let altDown = false;
++
++  window.addEventListener(
++    'keydown',
++    (e) => {
++      if (e.key !== 'Alt') return;
++      if (e.ctrlKey || e.shiftKey || e.metaKey) return;
++      altDown = true;
++    },
++    true
++  );
++
++  window.addEventListener(
++    'keyup',
++    (e) => {
++      if (e.key !== 'Alt' || !altDown) return;
++      if (e.ctrlKey || e.shiftKey || e.metaKey) return;
++      altDown = false;
++      e.preventDefault();
++      tauriInvoke('ext_toggle_menu').catch((err) =>
++        console.warn('[lumo-ext] toggle menu failed', err)
++      );
++    },
++    true
++  );
++})();
+diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
+new file mode 100644
+index 0000000..b25bdbf
+--- /dev/null
++++ b/webview/bridges/ext-nav-shortcuts.ts
+@@ -0,0 +1,95 @@
++/**
++ * Extended flavor: additional navigation shortcuts.
++ *
++ * Injected into the main Lumo webview. Acts on the remote web app's UI by
++ * clicking its controls — inherently fragile against upstream DOM changes.
++ * Therefore: selector candidates live in SELECTORS below,
++ * the bridge is disabled by default, and actions log on selector misses.
++ *
++ * Shortcuts (platform-modifier discipline follows settings-hotkey.ts):
++ *   alt+b   → toggle sidebar
++ *   alt+f   → toggle fullscreen (native, robust — routed to Rust)
++ *   alt+n   → new chat
++ *   alt+g   → toggle incognito/guest mode
++ *   ctrl+shift+, → open the WEB app's settings (distinct from the desktop
++ *                  settings overlay on plain ctrl+,)
++ */
++
++import { tauriInvoke } from '../shared/tauri';
++
++(function () {
++  /** Selector candidates, most-specific first. This bridge is disabled by default. */
++  const SELECTORS = {
++    sidebarToggle: ['[aria-label*="sidebar" i]', 'nav[aria-label] button'],
++    newChat: ['[aria-label*="new chat" i]', 'button[aria-label*="compose" i]'],
++    incognito: ['[aria-label*="incognito" i]', '[aria-label*="guest" i]'],
++    webSettings: ['[aria-label*="settings" i]', 'button[aria-label*="gear" i]'],
++  };
++
++  /** Enable or disable navigation shortcuts. */
++  const ARMED = false;
++
++  function firstMatch(candidates) {
++    for (const sel of candidates) {
++      const el = document.querySelector(sel);
++      if (el) return el;
++    }
++    return null;
++  }
++
++  function clickControl(name) {
++    const el = firstMatch(SELECTORS[name]);
++    if (!el) {
++      console.warn(`[lumo-ext] no candidate matched "${name}"`);
++      return;
++    }
++    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
++  }
++
++  function isEditable(target) {
++    const t = target;
++    return (
++      t instanceof HTMLElement &&
++      (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
++    );
++  }
++
++  window.addEventListener(
++    'keydown',
++    (e) => {
++      if (!ARMED) return;
++      // Platform modifier discipline: do not fire while composing text.
++      if (isEditable(e.target)) return;
++
++      const altOnly = e.altKey && !e.ctrlKey && !e.metaKey;
++      const ctrlShiftOnly = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
++      if (!altOnly && !ctrlShiftOnly) return;
++
++      let handled = false;
++      if (altOnly) {
++        switch (e.key.toLowerCase()) {
++          case 'b': clickControl('sidebarToggle'); handled = true; break;
++          case 'n': clickControl('newChat'); handled = true; break;
++          case 'g': clickControl('incognito'); handled = true; break;
++          case 'f': handled = true; /* native fullscreen, below */ break;
++        }
++      } else if (ctrlShiftOnly && e.key === ',') {
++        clickControl('webSettings');
++        handled = true;
++      }
++
++      if (!handled) return;
++      e.preventDefault();
++      e.stopPropagation();
++
++      if (altOnly && e.key.toLowerCase() === 'f') {
++        // Fullscreen is native (in upstream uses quick-ask); reuse the
++        // menu's Rust path by invoking the same command the menu item uses.
++        tauriInvoke('ext_toggle_fullscreen').catch((err) =>
++          console.warn('[lumo-ext] fullscreen failed', err)
++        );
++      }
++    },
++    true
++  );
++})();

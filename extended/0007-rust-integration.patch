@@ -1,0 +1,103 @@
+diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
+index 7548503..93df233 100644
+--- a/src-tauri/src/app.rs
++++ b/src-tauri/src/app.rs
+@@ -10,6 +10,8 @@ use crate::{
+     account, browser_login, downloads, main_window, notifications, pdf_export, quick_ask,
+     reporting, reset, schedules, skills, theme, tray, updater, webview,
+ };
++#[cfg(feature = "extended")]
++use crate::ext;
+ 
+ pub fn run() {
+     // The guard must outlive the event loop to prevent premature client shutdown.
+@@ -70,6 +72,8 @@ pub fn run() {
+                 tools::commands::list_mcp_servers,
+                 tools::commands::remove_mcp_server,
+                 tools::commands::pick_directory,
++                #[cfg(feature = "extended")]
++                ext::menu::ext_toggle_menu,
+             ];
+             commands(invoke)
+         })
+@@ -235,6 +239,13 @@ pub fn run() {
+                 app.handle().global_shortcut().register(shortcut)?;
+             }
+             tray::create(app.handle())?;
++
++            #[cfg(feature = "extended")]
++            {
++                app.manage(ext::menu::MenuVisible(std::sync::atomic::AtomicBool::new(false)));
++                app.on_menu_event(ext::menu::on_menu_event);
++                ext::menu::hide_upstream_menubar(app.handle());
++            }
+             updater::startup(app.handle());
+             Ok(())
+         })
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 122da8c..b21c57a 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -23,6 +23,8 @@ mod tray;
+ #[cfg(target_os = "macos")]
+ mod unhandled_keys;
+ mod updater;
++#[cfg(feature = "extended")]
++pub mod ext;
+ mod webview;
+ 
+ #[doc(hidden)]
+diff --git a/src-tauri/src/main_window.rs b/src-tauri/src/main_window.rs
+index df918b5..1b9679b 100644
+--- a/src-tauri/src/main_window.rs
++++ b/src-tauri/src/main_window.rs
+@@ -33,7 +33,8 @@ pub fn web_app_capability(lumo_url: &str) -> Result<String, String> {
+ }
+ 
+ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
+-    let window = tauri::WebviewWindowBuilder::new(app, LABEL, webview::main_window_url())
++
++    let mut builder = tauri::WebviewWindowBuilder::new(app, LABEL, webview::main_window_url())
+         .title("Lumo: Your Private AI Assistant")
+         .visible(crate::e2e_testing_enabled())
+         .inner_size(1200.0, 800.0)
+@@ -52,7 +53,19 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
+         .initialization_script(include_str!("../dist/scripts/skills.js"))
+         .initialization_script(include_str!("../dist/scripts/quick-ask.js"))
+         .initialization_script(include_str!("../dist/scripts/download-feedback.js"))
+-        .initialization_script(include_str!("../dist/scripts/theme-reporter.js"))
++        .initialization_script(include_str!("../dist/scripts/theme-reporter.js"));
++
++    // Extended bridges (Alt-menu toggle, nav shortcuts). Injection must
++    // happen on the builder so the scripts run on every page load, like the
++    // upstream bridges above; a post-build eval would only fire once.
++    #[cfg(feature = "extended")]
++    {
++        builder = builder
++            .initialization_script(include_str!("../dist/scripts/ext-menu.js"))
++            .initialization_script(include_str!("../dist/scripts/ext-nav-shortcuts.js"));
++    }
++
++    let window = builder
+         .on_download(downloads::on_download)
+         .disable_drag_drop_handler()
+         .on_navigation({
+diff --git a/src-tauri/src/quick_ask/window.rs b/src-tauri/src/quick_ask/window.rs
+index 31dfe41..2514a49 100644
+--- a/src-tauri/src/quick_ask/window.rs
++++ b/src-tauri/src/quick_ask/window.rs
+@@ -168,8 +168,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
+     let bottom_margin = 150;
+     #[cfg(not(target_os = "macos"))]
+     let bottom_margin = 20;
++    // Extended: pill floats near the vertical third instead of the
++    // bottom edge. Guarded so vanilla positioning is untouched.
++    #[cfg(not(feature = "extended"))]
+     let y = monitor_position.y + (monitor_size.height as i32 - window_size.height as i32)
+         - bottom_margin;
++    #[cfg(feature = "extended")]
++    let y = monitor_position.y
++        + ((monitor_size.height as f64 * 0.38) as i32 - (window_size.height as i32 / 2));
+ 
+     window.set_position(PhysicalPosition::new(x, y))?;
+     window.set_always_on_top(true)?;

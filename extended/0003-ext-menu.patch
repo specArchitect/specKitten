@@ -1,0 +1,266 @@
+diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
+new file mode 100644
+index 0000000..0ac4ce8
+--- /dev/null
++++ b/src-tauri/src/ext/menu.rs
+@@ -0,0 +1,260 @@
++//! standard application menu for the extended flavor.
++//!
++//! Upstream attaches a minimal menubar (tray.rs) on Linux/macOS. Extended:
++//! a fuller menu is built on demand. Hidden by default: Alt (toggle)
++//! via the in-page key bridge re-attaches it. All items are muda-backed;
++//! about/quit semantics mirror upstream tray.rs idioms.
++//!
++//! wiring:
++//!   File   → Clear application data (opens Settings on the reset tab
++//!            — reset is settings-window-gated upstream, we route there
++//!            rather than duplicating its dialog flow), Show Logs, Quit
++//!   View   → Reload, Zoom In/Out/Actual Size, Fullscreen
++//!   Window → Minimize, Close (hide-to-tray semantics)
++//!   Help   → Help and feedback (external browser), About
++
++use log::warn;
++use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
++use tauri::{AppHandle, Manager};
++
++use crate::main_window;
++
++/// Per-app menubar visibility. Managed state, registered in setup.
++pub struct MenuVisible(pub std::sync::atomic::AtomicBool);
++
++impl MenuVisible {
++    fn visible(&self) -> bool {
++        self.0.load(std::sync::atomic::Ordering::SeqCst)
++    }
++    fn set(&self, v: bool) {
++        self.0.store(v, std::sync::atomic::Ordering::SeqCst);
++    }
++}
++
++/// toggle, invoked from the in-page Alt key bridge.
++#[tauri::command]
++pub fn ext_toggle_menu(app_handle: AppHandle, webview: tauri::Webview) -> Result<(), String> {
++    if webview.label() != main_window::LABEL {
++        return Ok(());
++    }
++    let Some(window) = app_handle.get_webview_window(main_window::LABEL) else {
++        return Ok(());
++    };
++    let state = app_handle.state::<MenuVisible>();
++    if state.visible() {
++        if let Err(e) = window.remove_menu() {
++            warn!("lumo-ext: remove_menu failed: {e}");
++        }
++        state.set(false);
++    } else {
++        match build_ext_menu(&app_handle) {
++            Ok(menu) => {
++                if let Err(e) = window.set_menu(menu) {
++                    warn!("lumo-ext: set_menu failed: {e}");
++                } else {
++                    state.set(true);
++                }
++            }
++            Err(e) => warn!("lumo-ext: menu build failed: {e}"),
++        }
++    }
++    Ok(())
++}
++
++/// upstream's tray.rs attaches a minimal menubar on Linux at startup
++/// (set_menu in tray::create). Hidden-by-default means removing it once.
++/// Best done after tray::create in the setup sequence — call order matters:
++/// this runs after the tray menu attach, detaching it.
++pub fn hide_upstream_menubar(app_handle: &AppHandle) {
++    #[cfg(not(target_os = "macos"))]
++    if let Some(window) = app_handle.get_webview_window(main_window::LABEL) {
++        if let Err(e) = window.remove_menu() {
++            warn!("lumo-ext: could not detach upstream menubar: {e}");
++        }
++    }
++    #[cfg(target_os = "macos")]
++    let _ = app_handle; // macOS menu bar is native and permanent; the attach command is Linux/Windows-only.
++}
++
++/// native fullscreen toggle — reused by the alt+f nav shortcut.
++#[tauri::command]
++pub fn ext_toggle_fullscreen(app_handle: AppHandle, webview: tauri::Webview) -> Result<(), String> {
++    if webview.label() != main_window::LABEL {
++        return Ok(());
++    }
++    toggle_fullscreen(&app_handle);
++    Ok(())
++}
++
++fn build_ext_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
++    // ---- File ----
++    let clear_data =
++        MenuItem::with_id(app, "ext-clear-data", "Clear Application Data…", true, None::<&str>)?;
++    let show_logs = MenuItem::with_id(app, "ext-show-logs", "Show Logs", true, None::<&str>)?;
++    let quit = MenuItem::with_id(app, "ext-quit", "Quit", true, Some("CmdOrCtrl+Q"))?;
++    let file_menu = Submenu::with_items(
++        app,
++        "File",
++        true,
++        &[
++            &clear_data,
++            &PredefinedMenuItem::separator(app)?,
++            &show_logs,
++            &PredefinedMenuItem::separator(app)?,
++            &quit,
++        ],
++    )?;
++
++    // ---- View ----
++    let reload = MenuItem::with_id(app, "ext-reload", "Reload", true, Some("CmdOrCtrl+R"))?;
++    let zoom_in = MenuItem::with_id(app, "ext-zoom-in", "Zoom In", true, Some("CmdOrCtrl+="))?;
++    let zoom_out = MenuItem::with_id(app, "ext-zoom-out", "Zoom Out", true, Some("CmdOrCtrl+-"))?;
++    let zoom_reset =
++        MenuItem::with_id(app, "ext-zoom-reset", "Actual Size", true, Some("CmdOrCtrl+0"))?;
++    let fullscreen = MenuItem::with_id(app, "ext-fullscreen", "Fullscreen", true, Some("F11"))?;
++    let view_menu = Submenu::with_items(
++        app,
++        "View",
++        true,
++        &[
++            &reload,
++            &zoom_in,
++            &zoom_out,
++            &zoom_reset,
++            &PredefinedMenuItem::separator(app)?,
++            &fullscreen,
++        ],
++    )?;
++
++    // ---- Window ----
++    let minimize = MenuItem::with_id(app, "ext-minimize", "Minimize", true, Some("CmdOrCtrl+M"))?;
++    let close = MenuItem::with_id(app, "ext-close", "Close", true, None::<&str>)?;
++    let window_menu = Submenu::with_items(app, "Window", true, &[&minimize, &close])?;
++
++    // ---- Help ----
++    let help_feedback =
++        MenuItem::with_id(app, "ext-help", "Help and Feedback", true, None::<&str>)?;
++    let about = MenuItem::with_id(app, "ext-about", "About Lumo", true, None::<&str>)?;
++    let help_menu = Submenu::with_items(
++        app,
++        "Help",
++        true,
++        &[&help_feedback, &PredefinedMenuItem::separator(app)?, &about],
++    )?;
++
++    Menu::with_items(app, &[&file_menu, &view_menu, &window_menu, &help_menu])
++}
++
++/// Route ext-* menu events. Registered once from app setup (tray.rs pattern:
++/// one app-level listener; ext ids cannot collide with upstream tray ids).
++/// Signature matches `App::on_menu_event` bounds: takes owned values.
++pub fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
++    match event.id.as_ref() {
++        "ext-quit" => app.exit(0),
++        "ext-about" => show_about(app),
++        "ext-clear-data" => open_settings(app),
++        "ext-show-logs" => open_logs_dir(app),
++        "ext-reload" => eval_main(app, "location.reload()"),
++        "ext-zoom-in" => adjust_zoom(app, 0.1),
++        "ext-zoom-out" => adjust_zoom(app, -0.1),
++        "ext-zoom-reset" => set_zoom(app, 1.0),
++        "ext-fullscreen" => toggle_fullscreen(app),
++        "ext-minimize" => {
++            if let Some(w) = app.get_webview_window(main_window::LABEL) {
++                let _ = w.minimize();
++            }
++        }
++        "ext-close" => {
++            // Mirror upstream close semantics: hide to tray, never destroy.
++            // (main_window::hide is private; replicate its 4-line body.)
++            if let Some(window) = app.get_webview_window(main_window::LABEL) {
++                if let Err(e) = window.hide() {
++                    warn!("lumo-ext: hide failed: {e}");
++                }
++            }
++        }
++        "ext-help" => {
++            if let Err(e) = open::that_detached("https://proton.me/support/lumo") {
++                warn!("lumo-ext: could not open help: {e}");
++            }
++        }
++        _ => {}
++    }
++}
++
++fn eval_main(app: &AppHandle, js: &str) {
++    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++        if let Err(e) = w.eval(js) {
++            warn!("lumo-ext: eval failed: {e}");
++        }
++    }
++}
++
++/// Current zoom factor, tracked app-side because WebviewWindow exposes no getter.
++static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(10);
++
++fn adjust_zoom(app: &AppHandle, delta: f64) {
++    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++        // Stored as percent (u32) to keep the atomic lock-free.
++        let current = f64::from(ZOOM.load(std::sync::atomic::Ordering::Relaxed)) / 10.0;
++        let next = (current + delta).clamp(0.5, 2.0);
++        if let Err(e) = w.set_zoom(next) {
++            warn!("lumo-ext: set_zoom failed: {e}");
++        } else {
++            ZOOM.store((next * 10.0) as u32, std::sync::atomic::Ordering::Relaxed);
++        }
++    }
++}
++
++fn set_zoom(app: &AppHandle, factor: f64) {
++    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++        if let Err(e) = w.set_zoom(factor) {
++            warn!("lumo-ext: set_zoom failed: {e}");
++        } else {
++            ZOOM.store((factor * 10.0) as u32, std::sync::atomic::Ordering::Relaxed);
++        }
++    }
++}
++
++fn toggle_fullscreen(app: &AppHandle) {
++    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++        let current = w.is_fullscreen().unwrap_or(false);
++        let _ = w.set_fullscreen(!current);
++    }
++}
++
++fn show_about(app: &AppHandle) {
++    let info = app.package_info();
++    crate::dialog::branded::show(
++        app,
++        "About Lumo",
++        format!("Version {}", info.version),
++        None,
++        crate::dialog::branded::Layout::Native,
++        |_| {},
++    );
++}
++
++fn open_settings(app: &AppHandle) {
++    // Reset flow is settings-window-gated upstream (reset.rs); route there.
++    if let Err(e) = crate::settings::window::show(app) {
++        warn!("lumo-ext: could not open settings: {e}");
++    }
++}
++
++fn open_logs_dir(app: &AppHandle) {
++    // tauri_plugin_log default location on Linux: <app_log_dir>
++    let dir = app
++        .path()
++        .app_log_dir()
++        .ok()
++        .filter(|d| d.exists());
++    match dir {
++        Some(d) => {
++            if let Err(e) = open::that_detached(d.as_os_str()) {
++                warn!("lumo-ext: could not open logs dir: {e}");
++            }
++        }
++        None => warn!("lumo-ext: log directory not found"),
++    }
++}

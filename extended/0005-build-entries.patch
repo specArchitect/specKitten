@@ -1,0 +1,24 @@
+diff --git a/scripts/build-webview.mjs b/scripts/build-webview.mjs
+index b172d36..0edb3cf 100644
+--- a/scripts/build-webview.mjs
++++ b/scripts/build-webview.mjs
+@@ -13,7 +13,7 @@
+ // Types are not checked here: esbuild erases them. `npm run typecheck` is the gate.
+ //
+ // Node rather than shell so the Windows CI runner can execute it: npm runs scripts
+-// through cmd.exe there, which cannot invoke a .sh file.
++// through cmd.exe there, which cannot invoke a.sh file.
+ 
+ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+ import { dirname, join, resolve } from 'node:path'
+@@ -39,6 +39,10 @@ const entries = {
+     'bridges/skills.ts': 'skills.js',
+     'bridges/quick-ask.ts': 'quick-ask.js',
+     'bridges/theme-reporter.ts': 'theme-reporter.js',
++    // Extended-flavor bridges (inert in vanilla builds: the Rust side gates
++    // injection behind the `extended` cargo feature).
++    'bridges/ext-menu.ts': 'ext-menu.js',
++    'bridges/ext-nav-shortcuts.ts': 'ext-nav-shortcuts.js',
+     // Loaded by the local pages in static/.
+     'pages/login.ts': 'login.js',
+     'pages/search.ts': 'search.js',

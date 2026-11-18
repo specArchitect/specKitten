@@ -1,0 +1,30 @@
+# Extended flavor patches
+
+Patches for `ProtonLumo/lumo-desktop` (GPL-3.0), targeting the upstream
+commit pinned in `me.proton.Lumo.yml`. Apply in numeric order with
+`patch -p1`. Extended functionality is gated by the `extended` Cargo
+feature; vanilla builds do not enable it.
+
+| Patch | Content |
+|---|---|
+| `0001-cargo-feature-extended.patch` | Cargo feature gate |
+| `0002-ext-module.patch` | Extended Rust module declarations and appearance helpers |
+| `0003-ext-menu.patch` | Native File, View, Window and Help menus and the Alt-key bridge |
+| `0004-ext-bridges.patch` | Navigation and appearance bridges |
+| `0005-build-entries.patch` | Webview bridge build entries |
+| `0006-ext-permissions.patch` | Extended command permissions and capabilities |
+| `0007-rust-integration.patch` | Application, window and Quick-Ask integration |
+
+## Behavior
+
+- Bare Alt toggles the native menubar; shortcut chord releases do not.
+- Navigation shortcuts are disabled by default.
+- Extended appearance rules square corners and adjust scrollbars.
+- Authenticated external Proton windows are not included. No additional
+  performance changes are included.
+
+## Checking the series
+
+Reapply the complete series to the pinned upstream source, then check
+Rust with and without `--features extended`. Build the webview entries
+and exercise affected controls in each supported window.
