@@ -48,7 +48,7 @@ index 122da8c..b21c57a 100644
  
  #[doc(hidden)]
 diff --git a/src-tauri/src/main_window.rs b/src-tauri/src/main_window.rs
-index df918b5..1b9679b 100644
+index df918b5..3339302 100644
 --- a/src-tauri/src/main_window.rs
 +++ b/src-tauri/src/main_window.rs
 @@ -33,7 +33,8 @@ pub fn web_app_capability(lumo_url: &str) -> Result<String, String> {
@@ -61,7 +61,7 @@ index df918b5..1b9679b 100644
          .title("Lumo: Your Private AI Assistant")
          .visible(crate::e2e_testing_enabled())
          .inner_size(1200.0, 800.0)
-@@ -52,7 +53,19 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
+@@ -52,7 +53,20 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
          .initialization_script(include_str!("../dist/scripts/skills.js"))
          .initialization_script(include_str!("../dist/scripts/quick-ask.js"))
          .initialization_script(include_str!("../dist/scripts/download-feedback.js"))
@@ -75,7 +75,8 @@ index df918b5..1b9679b 100644
 +    {
 +        builder = builder
 +            .initialization_script(include_str!("../dist/scripts/ext-menu.js"))
-+            .initialization_script(include_str!("../dist/scripts/ext-nav-shortcuts.js"));
++            .initialization_script(include_str!("../dist/scripts/ext-nav-shortcuts.js"))
++            .initialization_script(include_str!("../dist/scripts/ext-ui-css.js"));
 +    }
 +
 +    let window = builder

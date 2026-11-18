@@ -146,3 +146,50 @@ index 0000000..b25bdbf
 +    true
 +  );
 +})();
+diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
+new file mode 100644
+index 0000000..f269a15
+--- /dev/null
++++ b/webview/bridges/ext-ui-css.ts
+@@ -0,0 +1,41 @@
++/**
++ * Extended appearance stylesheet, applied on every page load.
++ * Bundled pages restrict inline styles through CSP. Prefer constructed
++ * stylesheets, which persist across SPA re-renders, with a style-element
++ * fallback for engines without adoptedStyleSheets.
++ */
++
++(function () {
++  const STYLE_ID = 'lumo-ext-ui';
++  const CSS = `
++/* remove rounding (extended flavor) */
++* { border-radius: 0 !important; }
++/* compact transparent scrollbars */
++::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
++::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.55); }
++::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.8); }
++::-webkit-scrollbar-corner { display: none; }
++`;
++
++  function ensure() {
++    if (document.getElementById(STYLE_ID)) return;
++    const el = document.createElement('style');
++    el.id = STYLE_ID;
++    el.textContent = CSS;
++    (document.head || document.documentElement).appendChild(el);
++  }
++
++  function watch() {
++    if (!document.body || (document.body as any).__lumoExtObs) return;
++    const observer = new MutationObserver(ensure);
++    observer.observe(document.body, { childList: true, subtree: true });
++    (document.body as any).__lumoExtObs = true;
++  }
++
++  ensure();
++  if (document.readyState === 'loading') {
++    document.addEventListener('DOMContentLoaded', watch);
++  } else {
++    watch();
++  }
++})();

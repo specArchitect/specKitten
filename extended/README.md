@@ -8,7 +8,7 @@ feature; vanilla builds do not enable it.
 | Patch | Content |
 |---|---|
 | `0001-cargo-feature-extended.patch` | Cargo feature gate |
-| `0002-ext-module.patch` | Extended Rust module declarations and appearance helpers |
+| `0002-ext-module.patch` | Extended Rust module declarations |
 | `0003-ext-menu.patch` | Native File, View, Window and Help menus and the Alt-key bridge |
 | `0004-ext-bridges.patch` | Navigation and appearance bridges |
 | `0005-build-entries.patch` | Webview bridge build entries |

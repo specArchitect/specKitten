@@ -1,70 +1,6 @@
-diff --git a/src-tauri/src/ext/css.rs b/src-tauri/src/ext/css.rs
-new file mode 100644
-index 0000000..31da8a4
---- /dev/null
-+++ b/src-tauri/src/ext/css.rs
-@@ -0,0 +1,58 @@
-+//! `<style id="lumo-ext-ui">` injected into the remote Lumo page.
-+//!
-+//! Removes border radii  and compacts/transparentizes scrollbars.
-+//! Re-asserted on SPA re-renders via MutationObserver, since the hosted app
-+//! may replace document content at any time. WebKitGTK honors
-+//!::-webkit-scrollbar pseudo-elements.
-+
-+use tauri::WebviewWindow;
-+
-+const STYLE_ID: &str = "lumo-ext-ui";
-+
-+const STYLE_CSS: &str = r#"
-+/* Remove rounding across the interface. */
-+* { border-radius: 0 !important; }
-+
-+/* compact transparent scrollbars */
-+::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
-+::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.55); }
-+::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.8); }
-+::-webkit-scrollbar-corner { display: none; }
-+"#;
-+
-+fn injection_js() -> String {
-+    format!(
-+        r#"(function () {{
-+    var ID = {id_json};
-+    function ensure() {{
-+        if (document.getElementById(ID)) {{ return; }}
-+        var el = document.createElement('style');
-+        el.id = ID;
-+        el.textContent = {css_json};
-+        (document.head || document.documentElement).appendChild(el);
-+    }}
-+    function watch() {{
-+        if (!document.body || document.body.__lumoExtObs) {{ return; }}
-+        var observer = new MutationObserver(ensure);
-+        observer.observe(document.body, {{ childList: true, subtree: true }});
-+        document.body.__lumoExtObs = true;
-+    }}
-+    ensure();
-+    if (document.readyState === 'loading') {{
-+        document.addEventListener('DOMContentLoaded', watch);
-+    }} else {{
-+        watch();
-+    }}
-+}})();"#,
-+        id_json = serde_json::to_string(STYLE_ID).unwrap_or_else(|_| "\"lumo-ext-ui\"".into()),
-+        css_json = serde_json::to_string(STYLE_CSS).unwrap_or_default(),
-+    )
-+}
-+
-+/// Inject the stylesheet into the main webview window. Safe to call repeatedly:
-+/// the script itself is idempotent (guards on the element's presence).
-+pub fn inject_css(window: &WebviewWindow) {
-+    if let Err(e) = window.eval(&injection_js()) {
-+        log::warn!("lumo-ext: could not inject UI CSS: {e}");
-+    }
-+}
 diff --git a/src-tauri/src/ext/mod.rs b/src-tauri/src/ext/mod.rs
 new file mode 100644
-index 0000000..962d3b7
+index 0000000..b560c2d
 --- /dev/null
 +++ b/src-tauri/src/ext/mod.rs
 @@ -0,0 +1,7 @@
@@ -72,6 +8,6 @@ index 0000000..962d3b7
 +//!
 +//! Everything in this module is inert in vanilla builds (guard in lib.rs).
 +
-+pub mod css;  // injected UI stylesheet (radii + scrollbars)
++// Appearance styles use the webview bridge ext-ui-css.ts (initialization script).
 +pub mod menu; // Native menu and window actions.
 +// Navigation shortcuts are webview-side only (webview/bridges/ext-nav-shortcuts.ts).
