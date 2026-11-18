@@ -103,3 +103,31 @@ index 31dfe41..2514a49 100644
  
      window.set_position(PhysicalPosition::new(x, y))?;
      window.set_always_on_top(true)?;
+diff --git a/src-tauri/src/settings/window.rs b/src-tauri/src/settings/window.rs
+index 6462315..04c4f14 100644
+--- a/src-tauri/src/settings/window.rs
++++ b/src-tauri/src/settings/window.rs
+@@ -38,7 +38,7 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
+             .ok_or_else(|| "Main window not found".to_string())?;
+         let size = window.inner_size().map_err(|e| e.to_string())?;
+ 
+-        let builder = WebviewBuilder::new(LABEL, WebviewUrl::App("settings.html".into()))
++        let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::App("settings.html".into()))
+             .auto_resize()
+             .on_navigation({
+                 let app_handle = app_handle.clone();
+@@ -49,6 +49,14 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
+                 move |url, _features| webview::handle_new_window(&app_handle, &url)
+             });
+ 
++        // Extended flavor: the settings overlay is a separate webview — it
++        // needs the UI stylesheet bridge too (else rounding persists there).
++        #[cfg(feature = "extended")]
++        {
++            builder = builder
++                .initialization_script(include_str!("../../dist/scripts/ext-ui-css.js"));
++        }
++
+         window
+             .add_child(builder, LogicalPosition::new(0.0, 0.0), size)
+             .map_err(|e| e.to_string())?;

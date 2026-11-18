@@ -1,9 +1,9 @@
 diff --git a/webview/bridges/ext-composer.ts b/webview/bridges/ext-composer.ts
 new file mode 100644
-index 0000000..d8cdd7e
+index 0000000..bffe53e
 --- /dev/null
 +++ b/webview/bridges/ext-composer.ts
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,112 @@
 +/**
 + * Extended flavor: composer enhancements.
 + * Ctrl+Enter stops generation while streaming (the send
@@ -86,9 +86,11 @@ index 0000000..d8cdd7e
 +      if (!wrapper) return; // sign-in pages etc.; observer retries
 +      const el = document.createElement('style');
 +      el.id = 'lumo-ext-composer-scroll';
++      // Style NATURAL overflow only: thin/unobtrusive when content genuinely
++      // exceeds width. Never force overflow-x:auto (build issue: a permanent
++      // scrollbar appeared on empty composers).
 +      el.textContent = `
 +.composer-text-wrapper, .composer-text-wrapper .ProseMirror {
-+  overflow-x: auto !important;
 +  scrollbar-width: thin;
 +  scrollbar-color: rgba(128,128,128,0.55) transparent;
 +}
@@ -114,71 +116,26 @@ index 0000000..d8cdd7e
 +    }
 +  }
 +})();
-diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
-new file mode 100644
-index 0000000..2868f23
---- /dev/null
-+++ b/webview/bridges/ext-menu.ts
-@@ -0,0 +1,41 @@
-+/**
-+ * Extended flavor: menu + UI-CSS bridges (,,, ).
-+ *
-+ * Injected into the main Lumo webview. Inert on vanilla builds because the
-+ * Rust side never registers the ext commands and never injects this script.
-+ *
-+ *  - Alt (tap, no other modifiers): toggle the native menubar.
-+ *    Rationale: Alt activates menubars on Windows/GNOME; the tap pattern
-+ *    matches the platform idiom without stealing Alt+letter accelerators
-+ *    when the menu is visible.
-+ */
-+
-+import { tauriInvoke } from '../shared/tauri';
-+
-+(function () {
-+  let altDown = false;
-+
-+  window.addEventListener(
-+    'keydown',
-+    (e) => {
-+      if (e.key !== 'Alt') return;
-+      if (e.ctrlKey || e.shiftKey || e.metaKey) return;
-+      altDown = true;
-+    },
-+    true
-+  );
-+
-+  window.addEventListener(
-+    'keyup',
-+    (e) => {
-+      if (e.key !== 'Alt' || !altDown) return;
-+      if (e.ctrlKey || e.shiftKey || e.metaKey) return;
-+      altDown = false;
-+      e.preventDefault();
-+      tauriInvoke('ext_toggle_menu').catch((err) =>
-+        console.warn('[lumo-ext] toggle menu failed', err)
-+      );
-+    },
-+    true
-+  );
-+})();
 diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
 new file mode 100644
-index 0000000..4ca0ccf
+index 0000000..be35a10
 --- /dev/null
 +++ b/webview/bridges/ext-nav-shortcuts.ts
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,112 @@
 +/**
 + * Extended flavor: navigation shortcuts over the live web app UI.
 + *
 + * Initialization script. Selector candidates are first-match ordered;
 + * misses log to console and do nothing.
 + *
++ * These shortcuts use Ctrl+Shift rather than GTK menu mnemonic chords.
++ *
 + * Shortcuts:
-+ *   alt+b   → toggle sidebar
-+ *   alt+n   → new chat (upstream's own control: aria "New chat", Ctrl+J)
-+ *   alt+g   → toggle incognito/guest mode (upstream: #ghost-chat-toggle)
-+ *   alt+f   → fullscreen (native, routed to Rust)
-+ *   ctrl+shift+, → web-app settings (aria "Settings")
++ *   ctrl+shift+b → toggle sidebar
++ *   ctrl+shift+n → new chat (upstream's own control: aria "New chat")
++ *   ctrl+shift+g → toggle incognito/guest mode (upstream: #ghost-chat-toggle)
++ *   ctrl+shift+f → fullscreen (native, routed to Rust)
++ *   ctrl+shift+, → open the WEB app's settings (aria "Settings")
 + */
 +
 +import { tauriInvoke } from '../shared/tauri';
@@ -251,28 +208,24 @@ index 0000000..4ca0ccf
 +      if (!ARMED) return;
 +      if (isEditable(e.target)) return;
 +
-+      const altOnly = e.altKey && !e.ctrlKey && !e.metaKey;
-+      const ctrlShiftOnly = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
-+      if (!altOnly && !ctrlShiftOnly) return;
++      // Ctrl+Shift only — Alt chords are eaten by the GTK menubar layer.
++      const chord = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
++      if (!chord) return;
 +
 +      let handled = false;
-+      if (altOnly) {
-+        switch (e.key.toLowerCase()) {
-+          case 'b': toggleSidebar(); handled = true; break;
-+          case 'n': clickControl('newChat'); handled = true; break;
-+          case 'g': clickControl('incognito'); handled = true; break;
-+          case 'f': handled = true; break;
-+        }
-+      } else if (ctrlShiftOnly && e.key === ',') {
-+        clickControl('webSettings');
-+        handled = true;
++      switch (e.key.toLowerCase()) {
++        case 'b': toggleSidebar(); handled = true; break;
++        case 'n': clickControl('newChat'); handled = true; break;
++        case 'g': clickControl('incognito'); handled = true; break;
++        case 'f': handled = true; break;
++        case ',': clickControl('webSettings'); handled = true; break;
 +      }
 +
 +      if (!handled) return;
 +      e.preventDefault();
 +      e.stopPropagation();
 +
-+      if (altOnly && e.key.toLowerCase() === 'f') {
++      if (e.key.toLowerCase() === 'f') {
 +        tauriInvoke('ext_toggle_fullscreen').catch((err: unknown) =>
 +          console.warn('[lumo-ext] fullscreen failed', err)
 +        );
@@ -283,10 +236,10 @@ index 0000000..4ca0ccf
 +})();
 diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
 new file mode 100644
-index 0000000..f269a15
+index 0000000..5d9843f
 --- /dev/null
 +++ b/webview/bridges/ext-ui-css.ts
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,42 @@
 +/**
 + * Extended appearance stylesheet, applied on every page load.
 + * Bundled pages restrict inline styles through CSP. Prefer constructed
@@ -297,12 +250,13 @@ index 0000000..f269a15
 +(function () {
 +  const STYLE_ID = 'lumo-ext-ui';
 +  const CSS = `
-+/* remove rounding (extended flavor) */
-+* { border-radius: 0 !important; }
-+/* compact transparent scrollbars */
++/* remove rounding (extended flavor), including pseudo-elements */
++*, *::before, *::after { border-radius: 0 !important; }
++/* compact transparent scrollbars (vertical), hidden until scroll */
 +::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
 +::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.55); }
 +::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.8); }
++::-webkit-scrollbar-track { background: transparent; }
 +::-webkit-scrollbar-corner { display: none; }
 +`;
 +

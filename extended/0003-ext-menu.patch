@@ -264,3 +264,43 @@ index 0000000..0ac4ce8
 +        None => warn!("lumo-ext: log directory not found"),
 +    }
 +}
+diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
+new file mode 100644
+index 0000000..871be5b
+--- /dev/null
++++ b/webview/bridges/ext-menu.ts
+@@ -0,0 +1,34 @@
++/**
++ * Extended flavor: menu + UI-CSS bridges (,,, ).
++ *
++ * Injected into the main Lumo webview. Inert on vanilla builds because the
++ * Rust side never registers the ext commands and never injects this script.
++ *
++ *  - Alt (tap, no other modifiers): toggle the native menubar.
++ *    Rationale: Alt activates menubars on Windows/GNOME; the tap pattern
++ *    matches the platform idiom without stealing Alt+letter accelerators
++ *    when the menu is visible.
++ */
++
++import { tauriInvoke } from '../shared/tauri';
++
++(function () {
++  /**
++   * toggle: fire on Alt KEYUP (no modifiers), stateless.
++   * The previous latch design stuck: when the menubar took focus while Alt
++   * was held, the keyup never arrived and `altDown` remained true forever.
++   * Stateless keyup cannot wedge; blur recovery is no longer needed.
++   */
++  window.addEventListener(
++    'keyup',
++    (e) => {
++      if (e.key !== 'Alt') return;
++      if (e.ctrlKey || e.shiftKey || e.metaKey) return;
++      e.preventDefault();
++      tauriInvoke('ext_toggle_menu').catch((err) =>
++        console.warn('[lumo-ext] toggle menu failed', err)
++      );
++    },
++    true
++  );
++})();
