@@ -1,10 +1,14 @@
 id: me.proton.Lumo
-runtime: org.gnome.Platform
-runtime-version: "49"         # GNOME runtime ships webkit2gtk-4.1 (2.54.1) — freedesktop has none
+runtime: org.gnome.Sdk            # SDK runtime provides development tools in both flavors:
+                                  # sandbox ships git/gcc/make/python3 natively; SDK declares the
+                                  # [Extension org.freedesktop.Sdk.Extension] mount point (/usr/lib/sdk),
+                                  # so node24/rust-stable mount at runtime via FLATPAK_ENABLE_SDK_EXT.
+                                  # Precedent: org.gnome.Builder (runtime org.gnome.Sdk).
+runtime-version: "49"         # GNOME 49 SDK ships webkit2gtk-4.1 (2.54.1) — freedesktop has none
 sdk: org.gnome.Sdk
 sdk-extensions:               # fd extensions are compatible with GNOME SDK
   - org.freedesktop.Sdk.Extension.rust-stable
-  - org.freedesktop.Sdk.Extension.node22
+  - org.freedesktop.Sdk.Extension.node24
 command: lumo-desktop
 finish-args:
   - --share=ipc
@@ -26,7 +30,7 @@ modules:
   - name: lumo-desktop
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node24/bin
       env:
         CARGO_HOME: /run/build/lumo-desktop/cargo
         LUMO_URL: https://lumo.proton.me
