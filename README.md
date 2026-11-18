@@ -11,7 +11,7 @@ unofficial community package, not an official Proton product.
 
 A native Flatpak of the Lumo Desktop app — a Tauri 2 application (Rust core, system
 WebKitGTK webview, React frontend). No bundled Chromium, no Electron: the app weighs
-a few megabytes and uses the platform webview provided by the GNOME runtime.
+a few megabytes and uses the platform webview provided by the GNOME 49 runtime.
 
 The build is **fully offline and reproducible**: all Rust crates and npm dependencies
 are vendored and checksummed in generated source lists; no network access occurs during
@@ -52,8 +52,14 @@ silently.
   (`me.proton.lumo-app`) is deliberately left untouched: the app uses it for keyring
   service names, notification identities, and config paths, and changing it would fork
   user data from native-package installs.
-- **Runtime: GNOME 49.** Chosen because it ships WebKitGTK 4.1 (2.54), which the freedesktop
-  runtime does not. Will track the current GNOME runtime at submission time.
+- **Runtime: GNOME 49 SDK.** Chosen because it ships WebKitGTK 4.1 (2.54), which the freedesktop
+  runtime does not. The SDK (rather than the Platform) is used deliberately: the sandbox then
+  includes standard development tools (git, gcc, make, python3) and honors the
+  `FLATPAK_ENABLE_SDK_EXT` mechanism, so Node.js and Rust toolchains can be mounted from the
+  official SDK extensions (`org.freedesktop.Sdk.Extension.node24`, `...rust-stable`) when they
+  are installed on the host — optional, not required; the app runs fine without them.
+  Note: the SDK runtime is larger than the Platform (~2.3 GB vs ~1.1 GB).
+  Will track the current GNOME runtime at submission time.
 - **Upstream pins.** Builds follow upstream release commits (`ProtonLumo/lumo-desktop`);
   the manifest pins an exact commit SHA. Upstream does not tag releases, so the pin is
   commit-based and the Flathub version mirrors the upstream `package.json` version.
@@ -61,7 +67,8 @@ silently.
 ## Building
 
 Requirements: `flatpak` + `flatpak-builder`, GNOME 49 runtime and SDK, the `rust-stable`
-and `node22` SDK extensions from Flathub.
+and `node24` SDK extensions from Flathub (fetched automatically at build time; they are
+build-only dependencies and are NOT required by end users at install time).
 
 ```bash
 flatpak-builder --user --force-clean build-dir me.proton.Lumo.yml
