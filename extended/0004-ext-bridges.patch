@@ -1,3 +1,101 @@
+diff --git a/webview/bridges/ext-composer.ts b/webview/bridges/ext-composer.ts
+new file mode 100644
+index 0000000..22309a3
+--- /dev/null
++++ b/webview/bridges/ext-composer.ts
+@@ -0,0 +1,92 @@
++/**
++ * Extended flavor: composer enhancements (stop-on-Ctrl+Enter semantics
++ * where a response is streaming, and composer horizontal scrollbar).
++ *
++ * Initialization script; both features are disabled by default.
++ * Selector candidates live in SELECTORS below.
++ *
++ * when a response is streaming, Ctrl+Enter stops generation, else it
++ *      submits. Implementations without a stop button stay inert (logged).
++ * the composer can overflow horizontally (long code lines); a thin
++ *      scrollbar is un-hidden via targeted CSS when the composer is found.
++ */
++
++(function () {
++  const ARM_F4 = false; // flip after live-DOM selector verification
++  const ARM_F9 = false; // flip after live-DOM selector verification
++
++  const SELECTORS = {
++    composer: ['#composer', 'form textarea', 'textarea[placeholder]'],
++    stopButton: [
++      'button[aria-label*="stop" i]',
++      'button[title*="stop" i]',
++    ],
++    composerScroller: [
++      '#composer [class*="scroll"]',
++      'form [class*="composer"] [class*="scroll"]',
++    ],
++  };
++
++  function firstMatch(candidates) {
++    for (const sel of candidates) {
++      const el = document.querySelector(sel);
++      if (el) return el;
++    }
++    return null;
++  }
++
++  // ---- Ctrl+Enter = stop (while streaming) / submit -------------------
++  if (ARM_F4) {
++    window.addEventListener(
++      'keydown',
++      (e) => {
++        if (!(e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey)) return;
++        const stop = firstMatch(SELECTORS.stopButton);
++        if (stop && window.getComputedStyle(stop).display !== 'none') {
++          // A visible stop control implies generation in flight: stop it.
++          e.preventDefault();
++          e.stopPropagation();
++          stop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
++        }
++        // No visible stop control: default Ctrl+Enter submit passes through.
++      },
++      true
++    );
++  }
++
++  // ---- composer horizontal scrollbar ------------------------------------
++  if (ARM_F9) {
++    function ensureScrollbarCss() {
++      if (document.getElementById('lumo-ext-composer-scroll')) return;
++      const composer = firstMatch(SELECTORS.composer);
++      if (!composer) return; // not signed in yet; MutationObserver retries
++      const el = document.createElement('style');
++      el.id = 'lumo-ext-composer-scroll';
++      el.textContent =
++        '#composer [class*="scroll"], form [class*="composer"] [class*="scroll"] {' +
++        '  overflow-x: auto !important;' +
++        '  scrollbar-width: thin;' +
++        '  scrollbar-color: rgba(128,128,128,0.55) transparent;' +
++        '}' +
++        '#composer [class*="scroll"]::-webkit-scrollbar, form [class*="composer"] [class*="scroll"]::-webkit-scrollbar {' +
++        '  height: 8px;' +
++        '}' +
++        '#composer [class*="scroll"]::-webkit-scrollbar-thumb, form [class*="composer"] [class*="scroll"]::-webkit-scrollbar-thumb {' +
++        '  background: rgba(128,128,128,0.55);' +
++        '}';
++      (document.head || document.documentElement).appendChild(el);
++    }
++    ensureScrollbarCss();
++    function watch() {
++      if (!document.body || (document.body as any).__lumoExtComposerObs) return;
++      const obs = new MutationObserver(ensureScrollbarCss);
++      obs.observe(document.body, { childList: true, subtree: true });
++      (document.body as any).__lumoExtComposerObs = true;
++    }
++    if (document.readyState === 'loading') {
++      document.addEventListener('DOMContentLoaded', watch);
++    } else {
++      watch();
++    }
++  }
++})();
 diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
 new file mode 100644
 index 0000000..2868f23

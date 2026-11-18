@@ -1,5 +1,5 @@
 diff --git a/scripts/build-webview.mjs b/scripts/build-webview.mjs
-index b172d36..b103b3a 100644
+index b172d36..e20abb2 100644
 --- a/scripts/build-webview.mjs
 +++ b/scripts/build-webview.mjs
 @@ -13,7 +13,7 @@
@@ -11,7 +11,7 @@ index b172d36..b103b3a 100644
  
  import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
  import { dirname, join, resolve } from 'node:path'
-@@ -39,6 +39,11 @@ const entries = {
+@@ -39,6 +39,12 @@ const entries = {
      'bridges/skills.ts': 'skills.js',
      'bridges/quick-ask.ts': 'quick-ask.js',
      'bridges/theme-reporter.ts': 'theme-reporter.js',
@@ -20,6 +20,7 @@ index b172d36..b103b3a 100644
 +    'bridges/ext-menu.ts': 'ext-menu.js',
 +    'bridges/ext-nav-shortcuts.ts': 'ext-nav-shortcuts.js',
 +    'bridges/ext-ui-css.ts': 'ext-ui-css.js',
++    'bridges/ext-composer.ts': 'ext-composer.js',
      // Loaded by the local pages in static/.
      'pages/login.ts': 'login.js',
      'pages/search.ts': 'search.js',

@@ -10,7 +10,7 @@ feature; vanilla builds do not enable it.
 | `0001-cargo-feature-extended.patch` | Cargo feature gate |
 | `0002-ext-module.patch` | Extended Rust module declarations |
 | `0003-ext-menu.patch` | Native File, View, Window and Help menus and the Alt-key bridge |
-| `0004-ext-bridges.patch` | Navigation and appearance bridges |
+| `0004-ext-bridges.patch` | Navigation and appearance bridges, plus composer controls |
 | `0005-build-entries.patch` | Webview bridge build entries |
 | `0006-ext-permissions.patch` | Extended command permissions and capabilities |
 | `0007-rust-integration.patch` | Application, window and Quick-Ask integration |
@@ -19,6 +19,7 @@ feature; vanilla builds do not enable it.
 
 - Bare Alt toggles the native menubar; shortcut chord releases do not.
 - Navigation shortcuts are disabled by default.
+- Composer controls and scrollbar enhancements are disabled by default.
 - Extended appearance rules square corners and adjust scrollbars.
 - Authenticated external Proton windows are not included. No additional
   performance changes are included.
