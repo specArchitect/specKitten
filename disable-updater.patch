@@ -1,13 +1,11 @@
 --- a/src-tauri/tauri.conf.json
 +++ b/src-tauri/tauri.conf.json
-@@ -26,10 +26,6 @@
-     }
-   },
+@@ -28,7 +28,7 @@
    "plugins": {
--    "updater": {
--      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNFQTkwRDk4ODhGMjVFMQpSV1RoSlkrSTJaRHFBMCt2VkVVVGZZei9JOThsT1RScUptLzFCaG16MzVmL1dNeU5wMStuL2Y4ego=",
+     "updater": {
+       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNFQTkwRDk4ODhGMjVFMQpSV1RoSlkrSTJaRHFBMCt2VkVVVGZZei9JOThsT1RScUptLzFCaG16MzVmL1dNeU5wMStuL2Y4ego=",
 -      "endpoints": ["https://lumo.protondownload.com/desktop/{{target}}/latest.json"]
--    },
++      "endpoints": []
+     },
      "deep-link": {
        "desktop": {
-         "schemes": ["proton-lumo"]

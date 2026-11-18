@@ -22,12 +22,14 @@ finish-args:
 # Compilation runs without network access.
 
 modules:
+  - shared-modules/libappindicator/libappindicator-gtk3-12.10.json  # tray: libayatana-appindicator3 (dlopened by libappindicator-sys)
   - name: lumo-desktop
     buildsystem: simple
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
       env:
         CARGO_HOME: /run/build/lumo-desktop/cargo
+        LUMO_URL: https://lumo.proton.me
         npm_config_cache: /run/build/lumo-desktop/flatpak-node/npm-cache
         npm_config_offline: "true"
         npm_config_progress: "false"
@@ -55,5 +57,7 @@ modules:
         path: me.proton.Lumo.desktop
       - type: file
         path: me.proton.Lumo.metainfo.xml
+      - type: dir
+        path: shared-modules
       - generated-cargo-sources.json
       - generated-npm-sources.json
