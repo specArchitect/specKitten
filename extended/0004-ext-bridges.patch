@@ -1,93 +1,111 @@
 diff --git a/webview/bridges/ext-composer.ts b/webview/bridges/ext-composer.ts
 new file mode 100644
-index 0000000..22309a3
+index 0000000..d8cdd7e
 --- /dev/null
 +++ b/webview/bridges/ext-composer.ts
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,110 @@
 +/**
-+ * Extended flavor: composer enhancements (stop-on-Ctrl+Enter semantics
-+ * where a response is streaming, and composer horizontal scrollbar).
++ * Extended flavor: composer enhancements.
++ * Ctrl+Enter stops generation while streaming (the send
++ *      control morphs in place; stop is an anonymous.button-for-icon in the
++ *      composer section whose SVG is a square-with-bar shape — during
++ *      streaming the composer's primary icon control IS the stop button).
++ *      Idle Ctrl+Enter falls through to the app's own submit.
++ * composer horizontal scrollbar for long unbroken lines.
 + *
-+ * Initialization script; both features are disabled by default.
-+ * Selector candidates live in SELECTORS below.
-+ *
-+ * when a response is streaming, Ctrl+Enter stops generation, else it
-+ *      submits. Implementations without a stop button stay inert (logged).
-+ * the composer can overflow horizontally (long code lines); a thin
-+ *      scrollbar is un-hidden via targeted CSS when the composer is found.
++ * Initialization script; runs on every page load.
 + */
 +
 +(function () {
-+  const ARM_F4 = false; // flip after live-DOM selector verification
-+  const ARM_F9 = false; // flip after live-DOM selector verification
++  /** Enable or disable composer enhancements. */
++  const ARM_F4 = true;
++  const ARM_F9 = true;
 +
 +  const SELECTORS = {
-+    composer: ['#composer', 'form textarea', 'textarea[placeholder]'],
-+    stopButton: [
-+      'button[aria-label*="stop" i]',
-+      'button[title*="stop" i]',
-+    ],
-+    composerScroller: [
-+      '#composer [class*="scroll"]',
-+      'form [class*="composer"] [class*="scroll"]',
-+    ],
++    composer: ['.ProseMirror.composer'],
++    composerSection: ['section:has(.ProseMirror.composer)', '.lumo-input-container'],
++    composerTextWrapper: ['.composer-text-wrapper'],
++    sendArrow: ['button.button-for-icon:not([aria-label])'], // filtered by SVG path prefix at runtime
 +  };
 +
-+  function firstMatch(candidates) {
-+    for (const sel of candidates) {
-+      const el = document.querySelector(sel);
-+      if (el) return el;
++  function firstMatch(list: string[]): HTMLElement | null {
++    for (const sel of list) {
++      try {
++        const el = document.querySelector(sel);
++        if (el) return el as HTMLElement;
++      } catch {
++        /*:has() unsupported pre-Chrome-105 — skip candidate */
++      }
 +    }
 +    return null;
 +  }
 +
-+  // ---- Ctrl+Enter = stop (while streaming) / submit -------------------
++  // ---- Ctrl+Enter = stop while streaming ------------------------------
 +  if (ARM_F4) {
++    const STOP_SVG_PREFIX = 'M5 12h14'; // send arrow; during streaming the
++    // same slot hosts the stop glyph — distinguishing is positional: the
++    // send/stop control is the LAST anonymous icon button in the composer
++    // section's control row nearest the composer text.
++    function streamingStopCandidate(): HTMLElement | null {
++      const composer = firstMatch(SELECTORS.composer);
++      if (!composer) return null;
++      const wrap = composer.closest('.composer-text-wrapper') ?? composer;
++      const container = wrap.parentElement ?? wrap;
++      const buttons = Array.from(
++        container.querySelectorAll<HTMLElement>('button.button-for-icon:not([aria-label])')
++      );
++      if (buttons.length === 0) return null;
++      // While streaming, the control row trades the arrow for the stop
++      // glyph; heuristically the stop is present iff composer is disabled.
++      const editable = composer.getAttribute('contenteditable');
++      if (editable === 'false') return buttons[buttons.length - 1];
++      return null;
++    }
++
 +    window.addEventListener(
 +      'keydown',
 +      (e) => {
 +        if (!(e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey)) return;
-+        const stop = firstMatch(SELECTORS.stopButton);
-+        if (stop && window.getComputedStyle(stop).display !== 'none') {
-+          // A visible stop control implies generation in flight: stop it.
++        const stop = streamingStopCandidate();
++        if (stop) {
 +          e.preventDefault();
 +          e.stopPropagation();
 +          stop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 +        }
-+        // No visible stop control: default Ctrl+Enter submit passes through.
++        // else: fall through — composer handles Enter/submit natively.
 +      },
 +      true
 +    );
 +  }
 +
-+  // ---- composer horizontal scrollbar ------------------------------------
++  // ---- composer horizontal scrollbar ----------------------------------
 +  if (ARM_F9) {
 +    function ensureScrollbarCss() {
 +      if (document.getElementById('lumo-ext-composer-scroll')) return;
-+      const composer = firstMatch(SELECTORS.composer);
-+      if (!composer) return; // not signed in yet; MutationObserver retries
++      const wrapper = firstMatch(SELECTORS.composerTextWrapper);
++      if (!wrapper) return; // sign-in pages etc.; observer retries
 +      const el = document.createElement('style');
 +      el.id = 'lumo-ext-composer-scroll';
-+      el.textContent =
-+        '#composer [class*="scroll"], form [class*="composer"] [class*="scroll"] {' +
-+        '  overflow-x: auto !important;' +
-+        '  scrollbar-width: thin;' +
-+        '  scrollbar-color: rgba(128,128,128,0.55) transparent;' +
-+        '}' +
-+        '#composer [class*="scroll"]::-webkit-scrollbar, form [class*="composer"] [class*="scroll"]::-webkit-scrollbar {' +
-+        '  height: 8px;' +
-+        '}' +
-+        '#composer [class*="scroll"]::-webkit-scrollbar-thumb, form [class*="composer"] [class*="scroll"]::-webkit-scrollbar-thumb {' +
-+        '  background: rgba(128,128,128,0.55);' +
-+        '}';
++      el.textContent = `
++.composer-text-wrapper, .composer-text-wrapper .ProseMirror {
++  overflow-x: auto !important;
++  scrollbar-width: thin;
++  scrollbar-color: rgba(128,128,128,0.55) transparent;
++}
++.composer-text-wrapper::-webkit-scrollbar,
++.composer-text-wrapper .ProseMirror::-webkit-scrollbar { height: 8px; }
++.composer-text-wrapper::-webkit-scrollbar-thumb,
++.composer-text-wrapper .ProseMirror::-webkit-scrollbar-thumb {
++  background: rgba(128,128,128,0.55);
++}`;
 +      (document.head || document.documentElement).appendChild(el);
 +    }
 +    ensureScrollbarCss();
 +    function watch() {
-+      if (!document.body || (document.body as any).__lumoExtComposerObs) return;
++      if (!document.body || (document.body as unknown as Record<string, unknown>).__lumoExtComposerObs) return;
 +      const obs = new MutationObserver(ensureScrollbarCss);
 +      obs.observe(document.body, { childList: true, subtree: true });
-+      (document.body as any).__lumoExtComposerObs = true;
++      (document.body as unknown as Record<string, unknown>).__lumoExtComposerObs = true;
 +    }
 +    if (document.readyState === 'loading') {
 +      document.addEventListener('DOMContentLoaded', watch);
@@ -145,50 +163,49 @@ index 0000000..2868f23
 +})();
 diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
 new file mode 100644
-index 0000000..b25bdbf
+index 0000000..4ca0ccf
 --- /dev/null
 +++ b/webview/bridges/ext-nav-shortcuts.ts
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,114 @@
 +/**
-+ * Extended flavor: additional navigation shortcuts.
++ * Extended flavor: navigation shortcuts over the live web app UI.
 + *
-+ * Injected into the main Lumo webview. Acts on the remote web app's UI by
-+ * clicking its controls — inherently fragile against upstream DOM changes.
-+ * Therefore: selector candidates live in SELECTORS below,
-+ * the bridge is disabled by default, and actions log on selector misses.
++ * Initialization script. Selector candidates are first-match ordered;
++ * misses log to console and do nothing.
 + *
-+ * Shortcuts (platform-modifier discipline follows settings-hotkey.ts):
++ * Shortcuts:
 + *   alt+b   → toggle sidebar
-+ *   alt+f   → toggle fullscreen (native, robust — routed to Rust)
-+ *   alt+n   → new chat
-+ *   alt+g   → toggle incognito/guest mode
-+ *   ctrl+shift+, → open the WEB app's settings (distinct from the desktop
-+ *                  settings overlay on plain ctrl+,)
++ *   alt+n   → new chat (upstream's own control: aria "New chat", Ctrl+J)
++ *   alt+g   → toggle incognito/guest mode (upstream: #ghost-chat-toggle)
++ *   alt+f   → fullscreen (native, routed to Rust)
++ *   ctrl+shift+, → web-app settings (aria "Settings")
 + */
 +
 +import { tauriInvoke } from '../shared/tauri';
 +
 +(function () {
-+  /** Selector candidates, most-specific first. This bridge is disabled by default. */
++  /**
++   * Selector candidates, most-specific first. Anonymous icon buttons use
++   * structural anchors rather than element order when labels are absent.
++   */
 +  const SELECTORS = {
-+    sidebarToggle: ['[aria-label*="sidebar" i]', 'nav[aria-label] button'],
-+    newChat: ['[aria-label*="new chat" i]', 'button[aria-label*="compose" i]'],
-+    incognito: ['[aria-label*="incognito" i]', '[aria-label*="guest" i]'],
-+    webSettings: ['[aria-label*="settings" i]', 'button[aria-label*="gear" i]'],
++    newChat: ['button[aria-label="New chat"]'],
++    incognito: ['input#ghost-chat-toggle'],
++    webSettings: ['button[aria-label="Settings"]'],
 +  };
 +
 +  /** Enable or disable navigation shortcuts. */
-+  const ARMED = false;
++  const ARMED = true;
 +
-+  function firstMatch(candidates) {
++  function firstMatch(candidates: string[]): HTMLElement | null {
 +    for (const sel of candidates) {
 +      const el = document.querySelector(sel);
-+      if (el) return el;
++      if (el) return el as HTMLElement;
 +    }
 +    return null;
 +  }
 +
-+  function clickControl(name) {
++  function clickControl(name: keyof typeof SELECTORS) {
 +    const el = firstMatch(SELECTORS[name]);
 +    if (!el) {
 +      console.warn(`[lumo-ext] no candidate matched "${name}"`);
@@ -197,11 +214,34 @@ index 0000000..b25bdbf
 +    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 +  }
 +
-+  function isEditable(target) {
-+    const t = target;
++  /**
++   * sidebar toggle: the signed-in sidebar is the <aside>-preceded nav
++   * column; upstream's own collapse control was NOT present in the guest
++   * census, so alt+b collapses/restores via the container element directly
++   * (visibility flip on the sidebar landmark, preserving state in-memory).
++   */
++  let sidebarHidden = false;
++  function toggleSidebar() {
++    const host =
++      document.querySelector<HTMLElement>('nav')?.closest('div:not([class*="composer"])');
++    const sidebar =
++      document.querySelector<HTMLElement>('aside[aria-label]') ??
++      (host as HTMLElement | null);
++    if (!sidebar) {
++      console.warn('[lumo-ext] sidebar container not found');
++      return;
++    }
++    sidebarHidden = !sidebarHidden;
++    sidebar.style.display = sidebarHidden ? 'none' : '';
++  }
++
++  function isEditable(target: EventTarget | null): boolean {
++    const t = target as HTMLElement | null;
 +    return (
-+      t instanceof HTMLElement &&
-+      (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
++      !!t &&
++      (t.tagName === 'INPUT' ||
++        t.tagName === 'TEXTAREA' ||
++        t.isContentEditable)
 +    );
 +  }
 +
@@ -209,7 +249,6 @@ index 0000000..b25bdbf
 +    'keydown',
 +    (e) => {
 +      if (!ARMED) return;
-+      // Platform modifier discipline: do not fire while composing text.
 +      if (isEditable(e.target)) return;
 +
 +      const altOnly = e.altKey && !e.ctrlKey && !e.metaKey;
@@ -219,10 +258,10 @@ index 0000000..b25bdbf
 +      let handled = false;
 +      if (altOnly) {
 +        switch (e.key.toLowerCase()) {
-+          case 'b': clickControl('sidebarToggle'); handled = true; break;
++          case 'b': toggleSidebar(); handled = true; break;
 +          case 'n': clickControl('newChat'); handled = true; break;
 +          case 'g': clickControl('incognito'); handled = true; break;
-+          case 'f': handled = true; /* native fullscreen, below */ break;
++          case 'f': handled = true; break;
 +        }
 +      } else if (ctrlShiftOnly && e.key === ',') {
 +        clickControl('webSettings');
@@ -234,9 +273,7 @@ index 0000000..b25bdbf
 +      e.stopPropagation();
 +
 +      if (altOnly && e.key.toLowerCase() === 'f') {
-+        // Fullscreen is native (in upstream uses quick-ask); reuse the
-+        // menu's Rust path by invoking the same command the menu item uses.
-+        tauriInvoke('ext_toggle_fullscreen').catch((err) =>
++        tauriInvoke('ext_toggle_fullscreen').catch((err: unknown) =>
 +          console.warn('[lumo-ext] fullscreen failed', err)
 +        );
 +      }

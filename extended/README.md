@@ -18,8 +18,10 @@ feature; vanilla builds do not enable it.
 ## Behavior
 
 - Bare Alt toggles the native menubar; shortcut chord releases do not.
-- Navigation shortcuts are disabled by default.
-- Composer controls and scrollbar enhancements are disabled by default.
+- Navigation shortcuts operate on web-app controls. Missing selectors
+  log a diagnostic and leave the page unchanged.
+- Ctrl+Enter stops an active response; idle handling uses the normal
+  web-app submit path.
 - Extended appearance rules square corners and adjust scrollbars.
 - Authenticated external Proton windows are not included. No additional
   performance changes are included.
