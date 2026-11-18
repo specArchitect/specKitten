@@ -38,7 +38,7 @@ modules:
       - npm ci --offline --ignore-scripts
       - npm rebuild esbuild
       - node scripts/build-webview.mjs
-      - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
+      - cargo build --release --offline --features extended --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/lumo-desktop -t "${FLATPAK_DEST}/bin/"
       - install -Dm644 me.proton.Lumo.desktop -t "${FLATPAK_DEST}/share/applications/"
       - install -Dm644 me.proton.Lumo.metainfo.xml -t "${FLATPAK_DEST}/share/metainfo/"
@@ -53,6 +53,20 @@ modules:
         commit: bd5e2c608bac61f215d4a2094e26ef88cb7bc1e0
       - type: patch
         path: disable-updater.patch
+      - type: patch
+        path: extended/0001-cargo-feature-extended.patch
+      - type: patch
+        path: extended/0002-ext-module.patch
+      - type: patch
+        path: extended/0003-ext-menu.patch
+      - type: patch
+        path: extended/0004-ext-bridges.patch
+      - type: patch
+        path: extended/0005-build-entries.patch
+      - type: patch
+        path: extended/0006-ext-permissions.patch
+      - type: patch
+        path: extended/0007-rust-integration.patch
       - type: file
         path: me.proton.Lumo.desktop
       - type: file
