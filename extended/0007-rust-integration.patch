@@ -85,10 +85,66 @@ index df918b5..2766eec 100644
          .disable_drag_drop_handler()
          .on_navigation({
 diff --git a/src-tauri/src/quick_ask/window.rs b/src-tauri/src/quick_ask/window.rs
-index 31dfe41..2514a49 100644
+index 31dfe41..a9336a6 100644
 --- a/src-tauri/src/quick_ask/window.rs
 +++ b/src-tauri/src/quick_ask/window.rs
-@@ -168,8 +168,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
+@@ -86,22 +86,39 @@ pub fn show<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::Result<WebviewWindo
+ 
+             window
+         }
+-        None => tauri::WebviewWindowBuilder::new(
+-            app_handle,
+-            LABEL,
+-            tauri::WebviewUrl::App("search.html".into()),
+-        )
+-        .title("Search")
+-        .decorations(false)
+-        .skip_taskbar(true)
+-        .always_on_top(true)
+-        // Transparent only so the pill's rounded corners show; the pill itself is opaque.
+-        .transparent(true)
+-        // The native shadow traces the window's alpha mask and draws a grey outline and a heavy
+-        // band under the pill. The pill draws its own soft shadow in CSS instead.
+-        .shadow(false)
+-        .inner_size(600.0, 102.0)
+-        .build()?,
++        None => {
++            let mut builder = tauri::WebviewWindowBuilder::new(
++                app_handle,
++                LABEL,
++                tauri::WebviewUrl::App("search.html".into()),
++            )
++            .title("Search")
++            .decorations(false);
++            // The search webview needs the appearance bridge as well.
++            // Custom-protocol loads may miss initialization scripts on Linux/wry;
++            // also evaluate the same script after each completed page load.
++            #[cfg(feature = "extended")]
++            {
++                use tauri::webview::PageLoadEvent;
++                let css_js = include_str!("../../dist/scripts/ext-ui-css.js");
++                builder = builder.initialization_script(css_js.to_string());
++                builder = builder.on_page_load(move |webview, payload| {
++                    if payload.event() == PageLoadEvent::Finished {
++                        let _ = webview.eval(css_js);
++                    }
++                });
++            }
++            builder
++                .skip_taskbar(true)
++                .always_on_top(true)
++                // Transparent only so the pill's rounded corners show; the pill itself is opaque.
++                .transparent(true)
++                // The native shadow traces the window's alpha mask and draws a grey outline and a heavy
++                // band under the pill. The pill draws its own soft shadow in CSS instead.
++                .shadow(false)
++                .inner_size(600.0, 102.0)
++                .build()?
++        }
+     };
+ 
+     let monitor = active_monitor(&search_window)?;
+@@ -168,8 +185,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
      let bottom_margin = 150;
      #[cfg(not(target_os = "macos"))]
      let bottom_margin = 20;
@@ -104,7 +160,7 @@ index 31dfe41..2514a49 100644
      window.set_position(PhysicalPosition::new(x, y))?;
      window.set_always_on_top(true)?;
 diff --git a/src-tauri/src/settings/window.rs b/src-tauri/src/settings/window.rs
-index 6462315..04c4f14 100644
+index 6462315..df582a9 100644
 --- a/src-tauri/src/settings/window.rs
 +++ b/src-tauri/src/settings/window.rs
 @@ -38,7 +38,7 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
@@ -116,18 +172,45 @@ index 6462315..04c4f14 100644
              .auto_resize()
              .on_navigation({
                  let app_handle = app_handle.clone();
-@@ -49,6 +49,14 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
+@@ -49,6 +49,21 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
                  move |url, _features| webview::handle_new_window(&app_handle, &url)
              });
  
-+        // Extended flavor: the settings overlay is a separate webview — it
-+        // needs the UI stylesheet bridge too (else rounding persists there).
++        // The separate settings webview needs the appearance bridge too.
++        // Custom-protocol loads may miss initialization scripts on Linux/wry;
++        // also evaluate the same script after each completed page load.
 +        #[cfg(feature = "extended")]
 +        {
-+            builder = builder
-+                .initialization_script(include_str!("../../dist/scripts/ext-ui-css.js"));
++            use tauri::webview::PageLoadEvent;
++            let css_js = include_str!("../../dist/scripts/ext-ui-css.js");
++            builder = builder.initialization_script(css_js.to_string());
++            builder = builder.on_page_load(move |webview, payload| {
++                if payload.event() == PageLoadEvent::Finished {
++                    let _ = webview.eval(css_js);
++                }
++            });
 +        }
 +
          window
              .add_child(builder, LogicalPosition::new(0.0, 0.0), size)
              .map_err(|e| e.to_string())?;
+diff --git a/src-tauri/src/webview.rs b/src-tauri/src/webview.rs
+index 1e8d260..783173c 100644
+--- a/src-tauri/src/webview.rs
++++ b/src-tauri/src/webview.rs
+@@ -168,6 +168,15 @@ fn classify(url: &url::Url) -> Navigation {
+     };
+ 
+     if lumo.origin() == url.origin() {
++        // Extended-only guest opt-in at the configured application origin.
++        // LUMO_QA_GUEST=1 allows exercising the web UI without signing in;
++        // vanilla and ordinary launches retain upstream guest routing.
++        #[cfg(feature = "extended")]
++        if url.path().starts_with("/guest")
++            && std::env::var_os("LUMO_QA_GUEST").is_some_and(|v| v == "1")
++        {
++            return Navigation::Follow;
++        }
+         // Guest mode is not offered on desktop
+         return if url.path().starts_with("/guest") {
+             Navigation::SignIn

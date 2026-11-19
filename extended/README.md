@@ -23,6 +23,8 @@ feature; vanilla builds do not enable it.
 - Ctrl+Enter stops an active response; idle handling uses the normal
   web-app submit path.
 - Extended appearance rules square corners and adjust scrollbars.
+- LUMO_QA_GUEST=1 opts extended launches into guest navigation at the
+  configured Lumo origin; ordinary and vanilla routing is unchanged.
 - Authenticated external Proton windows are not included. No additional
   performance changes are included.
 

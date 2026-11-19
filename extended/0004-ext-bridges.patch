@@ -1,6 +1,6 @@
 diff --git a/webview/bridges/ext-composer.ts b/webview/bridges/ext-composer.ts
 new file mode 100644
-index 0000000..bffe53e
+index 0000000..815c4bd
 --- /dev/null
 +++ b/webview/bridges/ext-composer.ts
 @@ -0,0 +1,112 @@
@@ -58,7 +58,7 @@ index 0000000..bffe53e
 +      // While streaming, the control row trades the arrow for the stop
 +      // glyph; heuristically the stop is present iff composer is disabled.
 +      const editable = composer.getAttribute('contenteditable');
-+      if (editable === 'false') return buttons[buttons.length - 1];
++      if (editable === 'false') return buttons[buttons.length - 1] ?? null;
 +      return null;
 +    }
 +
@@ -118,27 +118,27 @@ index 0000000..bffe53e
 +})();
 diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
 new file mode 100644
-index 0000000..be35a10
+index 0000000..0470400
 --- /dev/null
 +++ b/webview/bridges/ext-nav-shortcuts.ts
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,134 @@
 +/**
 + * Extended flavor: navigation shortcuts over the live web app UI.
 + *
 + * Initialization script. Selector candidates are first-match ordered;
 + * misses log to console and do nothing.
 + *
-+ * These shortcuts use Ctrl+Shift rather than GTK menu mnemonic chords.
++ * Shortcuts are local to Lumo webviews, including the focused composer.
++ * The menu bridge suppresses Alt chord tails to avoid unintended menu actions.
 + *
 + * Shortcuts:
-+ *   ctrl+shift+b → toggle sidebar
-+ *   ctrl+shift+n → new chat (upstream's own control: aria "New chat")
-+ *   ctrl+shift+g → toggle incognito/guest mode (upstream: #ghost-chat-toggle)
-+ *   ctrl+shift+f → fullscreen (native, routed to Rust)
-+ *   ctrl+shift+, → open the WEB app's settings (aria "Settings")
++ *   alt+b → toggle left pane (sidebar)
++ *   alt+f → toggle right pane
++ *   alt+n → new project chat
++ *   alt+g → new incognito chat (toggle #ghost-chat-toggle)
++ *   ctrl+shift+, → open the WEB app's settings (aria "Settings");
++ *                   distinct from the desktop settings shortcut
 + */
-+
-+import { tauriInvoke } from '../shared/tauri';
 +
 +(function () {
 +  /**
@@ -172,10 +172,10 @@ index 0000000..be35a10
 +  }
 +
 +  /**
-+   * sidebar toggle: the signed-in sidebar is the <aside>-preceded nav
-+   * column; upstream's own collapse control was NOT present in the guest
-+   * census, so alt+b collapses/restores via the container element directly
-+   * (visibility flip on the sidebar landmark, preserving state in-memory).
++   * alt+b — left pane. The signed-in sidebar is the <aside> landmark or the
++   * nav column's host; guest census found no upstream collapse control, so
++   * this flips visibility directly (in-memory state).
++   * alt+f — right pane: companion pane if present; else same host fallback.
 +   */
 +  let sidebarHidden = false;
 +  function toggleSidebar() {
@@ -192,54 +192,76 @@ index 0000000..be35a10
 +    sidebar.style.display = sidebarHidden ? 'none' : '';
 +  }
 +
-+  function isEditable(target: EventTarget | null): boolean {
-+    const t = target as HTMLElement | null;
-+    return (
-+      !!t &&
-+      (t.tagName === 'INPUT' ||
-+        t.tagName === 'TEXTAREA' ||
-+        t.isContentEditable)
-+    );
++  /**
++   * alt+f — right pane: the auxiliary/companion pane when the layout has
++   * one (guest census: right-side container sibling of the main column);
++   * if absent, no-op with a log (nothing to toggle).
++   */
++  let rightHidden = false;
++  function toggleRightPane() {
++    const main = document.querySelector('main');
++    const host = main?.parentElement;
++    const right =
++      document.querySelector<HTMLElement>('aside:not([aria-label="Sidebar"]), [role="complementary"]') ??
++      (host ? (Array.from(host.children).find(
++        (c) => c instanceof HTMLElement && c !== main && c.getBoundingClientRect().left > main.getBoundingClientRect().left
++      ) as HTMLElement | undefined) : undefined);
++    if (!right) {
++      console.warn('[lumo-ext] right pane not found');
++      return;
++    }
++    rightHidden = !rightHidden;
++    right.style.display = rightHidden ? 'none' : '';
 +  }
++
++  // NOTE: no isEditable exclusion — these chords MUST work with focus
++  // inside the composer (the primary interaction surface). Prevented keys
++  // do not reach the editor; unhandled keys fall through untouched.
 +
 +  window.addEventListener(
 +    'keydown',
 +    (e) => {
 +      if (!ARMED) return;
-+      if (isEditable(e.target)) return;
 +
-+      // Ctrl+Shift only — Alt chords are eaten by the GTK menubar layer.
-+      const chord = e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
-+      if (!chord) return;
++      const k = e.key.toLowerCase();
 +
++      // Ctrl+Shift+, opens web settings independently of the Alt shortcuts.
++      // Shift can make e.key report '<' on US layouts; accept both glyphs.
++      if (
++        e.ctrlKey &&
++        e.shiftKey &&
++        !e.altKey &&
++        !e.metaKey &&
++        (k === ',' || k === '<')
++      ) {
++        e.preventDefault();
++        e.stopPropagation();
++        clickControl('webSettings');
++        return;
++      }
++
++      // Alt+letter navigation shortcuts.
++      if (!e.altKey || e.ctrlKey || e.metaKey) return;
 +      let handled = false;
-+      switch (e.key.toLowerCase()) {
++      switch (k) {
 +        case 'b': toggleSidebar(); handled = true; break;
 +        case 'n': clickControl('newChat'); handled = true; break;
 +        case 'g': clickControl('incognito'); handled = true; break;
-+        case 'f': handled = true; break;
-+        case ',': clickControl('webSettings'); handled = true; break;
++        case 'f': toggleRightPane(); handled = true; break;
 +      }
-+
 +      if (!handled) return;
 +      e.preventDefault();
 +      e.stopPropagation();
-+
-+      if (e.key.toLowerCase() === 'f') {
-+        tauriInvoke('ext_toggle_fullscreen').catch((err: unknown) =>
-+          console.warn('[lumo-ext] fullscreen failed', err)
-+        );
-+      }
 +    },
 +    true
 +  );
 +})();
 diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
 new file mode 100644
-index 0000000..5d9843f
+index 0000000..a3f3685
 --- /dev/null
 +++ b/webview/bridges/ext-ui-css.ts
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,44 @@
 +/**
 + * Extended appearance stylesheet, applied on every page load.
 + * Bundled pages restrict inline styles through CSP. Prefer constructed
@@ -248,7 +270,6 @@ index 0000000..5d9843f
 + */
 +
 +(function () {
-+  const STYLE_ID = 'lumo-ext-ui';
 +  const CSS = `
 +/* remove rounding (extended flavor), including pseudo-elements */
 +*, *::before, *::after { border-radius: 0 !important; }
@@ -261,24 +282,27 @@ index 0000000..5d9843f
 +`;
 +
 +  function ensure() {
-+    if (document.getElementById(STYLE_ID)) return;
-+    const el = document.createElement('style');
-+    el.id = STYLE_ID;
-+    el.textContent = CSS;
-+    (document.head || document.documentElement).appendChild(el);
-+  }
-+
-+  function watch() {
-+    if (!document.body || (document.body as any).__lumoExtObs) return;
-+    const observer = new MutationObserver(ensure);
-+    observer.observe(document.body, { childList: true, subtree: true });
-+    (document.body as any).__lumoExtObs = true;
++    if ((window as any).__lumoExtCssApplied) return;
++    (window as any).__lumoExtCssApplied = true;
++    try {
++      if (typeof CSSStyleSheet !== 'undefined' && 'replaceSync' in CSSStyleSheet.prototype) {
++        const sheet = new CSSStyleSheet();
++        sheet.replaceSync(CSS);
++        document.adoptedStyleSheets = [...(document.adoptedStyleSheets || []), sheet];
++        return;
++      }
++    } catch {
++      /* fall through to <style> fallback */
++    }
++    // Fallback path (older engines). NOTE: CSP may block this on tauri pages;
++    // the adopted path above is the primary delivery.
++    if (!document.getElementById('lumo-ext-ui')) {
++      const el = document.createElement('style');
++      el.id = 'lumo-ext-ui';
++      el.textContent = CSS;
++      (document.head || document.documentElement).appendChild(el);
++    }
 +  }
 +
 +  ensure();
-+  if (document.readyState === 'loading') {
-+    document.addEventListener('DOMContentLoaded', watch);
-+  } else {
-+    watch();
-+  }
 +})();

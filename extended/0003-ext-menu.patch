@@ -266,35 +266,45 @@ index 0000000..0ac4ce8
 +}
 diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
 new file mode 100644
-index 0000000..871be5b
+index 0000000..9275e1c
 --- /dev/null
 +++ b/webview/bridges/ext-menu.ts
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,51 @@
 +/**
-+ * Extended flavor: menu + UI-CSS bridges (,,, ).
-+ *
-+ * Injected into the main Lumo webview. Inert on vanilla builds because the
-+ * Rust side never registers the ext commands and never injects this script.
-+ *
-+ *  - Alt (tap, no other modifiers): toggle the native menubar.
-+ *    Rationale: Alt activates menubars on Windows/GNOME; the tap pattern
-+ *    matches the platform idiom without stealing Alt+letter accelerators
-+ *    when the menu is visible.
++ * Extended menu bridge, injected only in extended Lumo webviews.
++ * Bare Alt taps invoke the native menu command; chord releases do not.
++ * A non-Alt keydown marks the press as chorded until its keyup, preventing
++ * shortcut releases from transferring keyboard focus to the GTK menu.
 + */
 +
 +import { tauriInvoke } from '../shared/tauri';
 +
 +(function () {
-+  /**
-+   * toggle: fire on Alt KEYUP (no modifiers), stateless.
-+   * The previous latch design stuck: when the menubar took focus while Alt
-+   * was held, the keyup never arrived and `altDown` remained true forever.
-+   * Stateless keyup cannot wedge; blur recovery is no longer needed.
-+   */
++  let altHeld = false;
++  let chorded = false;
++
++  window.addEventListener(
++    'keydown',
++    (e) => {
++      if (e.key === 'Alt') {
++        altHeld = true;
++        chorded = false;
++      } else if (altHeld) {
++        // Any other key while Alt is down makes this press a chord.
++        chorded = true;
++      }
++    },
++    true
++  );
++
 +  window.addEventListener(
 +    'keyup',
 +    (e) => {
 +      if (e.key !== 'Alt') return;
++      const wasChorded = chorded;
++      altHeld = false;
++      chorded = false;
++      if (wasChorded) return; // tail of alt+<key>: not a bare tap
 +      if (e.ctrlKey || e.shiftKey || e.metaKey) return;
 +      e.preventDefault();
 +      tauriInvoke('ext_toggle_menu').catch((err) =>
@@ -303,4 +313,11 @@ index 0000000..871be5b
 +    },
 +    true
 +  );
++
++  // Focus loss while Alt is held (menubar grab, window switch): reset state
++  // so the next press starts clean. No toggle fires on blur.
++  window.addEventListener('blur', () => {
++    altHeld = false;
++    chorded = false;
++  }, true);
 +})();
