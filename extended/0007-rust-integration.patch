@@ -85,10 +85,10 @@ index df918b5..2766eec 100644
          .disable_drag_drop_handler()
          .on_navigation({
 diff --git a/src-tauri/src/quick_ask/window.rs b/src-tauri/src/quick_ask/window.rs
-index 31dfe41..a9336a6 100644
+index 31dfe41..cd39fe5 100644
 --- a/src-tauri/src/quick_ask/window.rs
 +++ b/src-tauri/src/quick_ask/window.rs
-@@ -86,22 +86,39 @@ pub fn show<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::Result<WebviewWindo
+@@ -86,24 +86,63 @@ pub fn show<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::Result<WebviewWindo
  
              window
          }
@@ -130,6 +130,7 @@ index 31dfe41..a9336a6 100644
 +                    }
 +                });
 +            }
++
 +            builder
 +                .skip_taskbar(true)
 +                .always_on_top(true)
@@ -143,8 +144,31 @@ index 31dfe41..a9336a6 100644
 +        }
      };
  
++    // Extended: make the pill behave like an overlay on WMs without a
++    // desktop around them (awesomeWM et al.). Setting the EWMH window type
++    // to UTILITY requests floating above the tiled layout; window-manager
++    // policy may still require a floating rule. Desktop environments may ignore it. It runs on
++    // every show (both the fresh-build and the reuse path) — the hint sticks
++    // on the GdkWindow, this just re-asserts it cheaply.
++    // Ordering: gtk_window.window() is None until the widget is realized,
++    // so realize() first. Under Wayland the property is meaningless but
++    // harmless — the positioning and always_on_top cover that case.
++    #[cfg(all(feature = "extended", target_os = "linux"))]
++    {
++        use gtk::gdk;
++        use gtk::prelude::*;
++        if let Ok(gtk_window) = search_window.gtk_window() {
++            gtk_window.realize();
++            if let Some(gdk_surface) = gtk_window.window() {
++                gdk_surface.set_type_hint(gdk::WindowTypeHint::Utility);
++            }
++        }
++    }
++
      let monitor = active_monitor(&search_window)?;
-@@ -168,8 +185,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
+     position_on(&search_window, &monitor)?;
+ 
+@@ -168,8 +207,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
      let bottom_margin = 150;
      #[cfg(not(target_os = "macos"))]
      let bottom_margin = 20;
@@ -214,3 +238,26 @@ index 1e8d260..783173c 100644
          // Guest mode is not offered on desktop
          return if url.path().starts_with("/guest") {
              Navigation::SignIn
+diff --git a/webview/static/styles/search.css b/webview/static/styles/search.css
+index 23aad44..24eee01 100644
+--- a/webview/static/styles/search.css
++++ b/webview/static/styles/search.css
+@@ -41,7 +41,8 @@ body {
+     padding: 0 18px 0 14px;
+     background-color: var(--lumo-bg);
+     border: 1px solid var(--search-border);
+-    border-radius: var(--lumo-radius-pill);
++    /* Extended: pill is a squared overlay now, not a floating capsule. */
++    border-radius: 0;
+     /* Must stay within the body padding (offset + blur <= 15px) or it gets cut off. */
+     box-shadow: var(--search-shadow);
+ }
+@@ -124,7 +125,7 @@ body {
+     color: #FFFFFF;
+     background: var(--lumo-purple);
+     border: 1px solid var(--lumo-purple);
+-    border-radius: var(--lumo-radius-sm);
++    border-radius: 0;
+     padding: 0;
+     cursor: pointer;
+     transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;

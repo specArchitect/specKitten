@@ -26,6 +26,8 @@ feature; vanilla builds do not enable it.
 - The repeated chat disclaimer is hidden by matching its text.
 - LUMO_QA_GUEST=1 opts extended launches into guest navigation at the
   configured Lumo origin; ordinary and vanilla routing is unchanged.
+- Quick-Ask uses a Linux utility-window hint and squared controls. A
+  tiling window manager may still require a user-managed floating rule.
 - Authenticated external Proton windows are not included. No additional
   performance changes are included.
 
