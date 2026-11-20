@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
 new file mode 100644
-index 0000000..0ac4ce8
+index 0000000..2b11648
 --- /dev/null
 +++ b/src-tauri/src/ext/menu.rs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,274 @@
 +//! standard application menu for the extended flavor.
 +//!
 +//! Upstream attaches a minimal menubar (tray.rs) on Linux/macOS. Extended:
@@ -63,6 +63,13 @@ index 0000000..0ac4ce8
 +            }
 +            Err(e) => warn!("lumo-ext: menu build failed: {e}"),
 +        }
++    }
++
++    // GTK menu interactions can leave focus outside the page. Return focus
++    // to the main webview after attaching or detaching the menu so the page
++    // can receive subsequent Alt key events.
++    if let Err(e) = window.set_focus() {
++        warn!("lumo-ext: refocus after menu toggle failed: {e}");
 +    }
 +    Ok(())
 +}
@@ -155,6 +162,13 @@ index 0000000..0ac4ce8
 +/// one app-level listener; ext ids cannot collide with upstream tray ids).
 +/// Signature matches `App::on_menu_event` bounds: takes owned values.
 +pub fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
++    // GTK menu interactions can leave focus outside the page. Return focus
++    // to the main webview after menu events so Alt key events reach its bridge.
++    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++        if let Err(e) = w.set_focus() {
++            warn!("lumo-ext: menu-event refocus failed: {e}");
++        }
++    }
 +    match event.id.as_ref() {
 +        "ext-quit" => app.exit(0),
 +        "ext-about" => show_about(app),

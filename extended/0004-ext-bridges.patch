@@ -118,10 +118,10 @@ index 0000000..815c4bd
 +})();
 diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
 new file mode 100644
-index 0000000..0470400
+index 0000000..f1e8bac
 --- /dev/null
 +++ b/webview/bridges/ext-nav-shortcuts.ts
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,104 @@
 +/**
 + * Extended flavor: navigation shortcuts over the live web app UI.
 + *
@@ -172,46 +172,16 @@ index 0000000..0470400
 +  }
 +
 +  /**
-+   * alt+b — left pane. The signed-in sidebar is the <aside> landmark or the
-+   * nav column's host; guest census found no upstream collapse control, so
-+   * this flips visibility directly (in-memory state).
-+   * alt+f — right pane: companion pane if present; else same host fallback.
++   * Alt+B / Alt+F toggle root classes enforced by the appearance stylesheet.
++   * React can replace inline pane styles during re-renders; root classes
++   * survive those updates without retaining references to pane elements.
 +   */
-+  let sidebarHidden = false;
 +  function toggleSidebar() {
-+    const host =
-+      document.querySelector<HTMLElement>('nav')?.closest('div:not([class*="composer"])');
-+    const sidebar =
-+      document.querySelector<HTMLElement>('aside[aria-label]') ??
-+      (host as HTMLElement | null);
-+    if (!sidebar) {
-+      console.warn('[lumo-ext] sidebar container not found');
-+      return;
-+    }
-+    sidebarHidden = !sidebarHidden;
-+    sidebar.style.display = sidebarHidden ? 'none' : '';
++    document.documentElement.classList.toggle('ext-no-left-pane');
 +  }
 +
-+  /**
-+   * alt+f — right pane: the auxiliary/companion pane when the layout has
-+   * one (guest census: right-side container sibling of the main column);
-+   * if absent, no-op with a log (nothing to toggle).
-+   */
-+  let rightHidden = false;
 +  function toggleRightPane() {
-+    const main = document.querySelector('main');
-+    const host = main?.parentElement;
-+    const right =
-+      document.querySelector<HTMLElement>('aside:not([aria-label="Sidebar"]), [role="complementary"]') ??
-+      (host ? (Array.from(host.children).find(
-+        (c) => c instanceof HTMLElement && c !== main && c.getBoundingClientRect().left > main.getBoundingClientRect().left
-+      ) as HTMLElement | undefined) : undefined);
-+    if (!right) {
-+      console.warn('[lumo-ext] right pane not found');
-+      return;
-+    }
-+    rightHidden = !rightHidden;
-+    right.style.display = rightHidden ? 'none' : '';
++    document.documentElement.classList.toggle('ext-no-right-pane');
 +  }
 +
 +  // NOTE: no isEditable exclusion — these chords MUST work with focus
@@ -258,15 +228,19 @@ index 0000000..0470400
 +})();
 diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
 new file mode 100644
-index 0000000..a3f3685
+index 0000000..c41de12
 --- /dev/null
 +++ b/webview/bridges/ext-ui-css.ts
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,101 @@
 +/**
 + * Extended appearance stylesheet, applied on every page load.
 + * Bundled pages restrict inline styles through CSP. Prefer constructed
 + * stylesheets, which persist across SPA re-renders, with a style-element
 + * fallback for engines without adoptedStyleSheets.
++ * Composer overflow rules stay scoped so other code blocks can scroll.
++ * Pane classes live outside React; the sidebar rule must not also match
++ * the artifact panel. The disclaimer observer matches its text rather
++ * than depending on a fixed element selector.
 + */
 +
 +(function () {
@@ -279,9 +253,18 @@ index 0000000..a3f3685
 +::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 128, 0.8); }
 +::-webkit-scrollbar-track { background: transparent; }
 +::-webkit-scrollbar-corner { display: none; }
++/* composer horizontal scrollbar (appears when composer is empty) */
++.composer-text-wrapper, .ProseMirror.composer, .lumo-input-container {
++  overflow-x: hidden !important;
++}
++/* pane toggles — driven by html classes set by ext-nav-shortcuts.ts */
++html.ext-no-left-pane .lumo-sidebar-shell { display: none !important; }
++html.ext-no-right-pane .artifact-panel-host { display: none !important; }
++/* Disclaimer hidden by the observer below (belt) and inline style (suspenders) */
++.ext-hide-disclaimer { display: none !important; }
 +`;
 +
-+  function ensure() {
++  function ensureSheet() {
 +    if ((window as any).__lumoExtCssApplied) return;
 +    (window as any).__lumoExtCssApplied = true;
 +    try {
@@ -294,8 +277,6 @@ index 0000000..a3f3685
 +    } catch {
 +      /* fall through to <style> fallback */
 +    }
-+    // Fallback path (older engines). NOTE: CSP may block this on tauri pages;
-+    // the adopted path above is the primary delivery.
 +    if (!document.getElementById('lumo-ext-ui')) {
 +      const el = document.createElement('style');
 +      el.id = 'lumo-ext-ui';
@@ -304,5 +285,51 @@ index 0000000..a3f3685
 +    }
 +  }
 +
-+  ensure();
++  /**
++   * Disclaimer hider: exact-text match, idempotent, observer-driven.
++   */
++  const DISCLAIMER_RE =
++    /^lumo can make mistakes\.?(\s+please double-check responses\.?)?\s*$/i;
++
++  function sweep(root: ParentNode) {
++    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
++    let node = walker.nextNode();
++    while (node) {
++      const text = node.nodeValue?.trim() ?? '';
++      if (text && DISCLAIMER_RE.test(text)) {
++        // Hide the smallest enclosing block-ish element (span/strong/p/div).
++        let target: HTMLElement | null = node.parentElement;
++        while (target && ['SPAN', 'STRONG', 'EM', 'B', 'I'].includes(target.tagName)) {
++          target = target.parentElement;
++        }
++        if (target && !target.classList.contains('ext-hide-disclaimer')) {
++          target.classList.add('ext-hide-disclaimer');
++          target.style.setProperty('display', 'none', 'important');
++        }
++      }
++      node = walker.nextNode();
++    }
++  }
++
++  function watchDisclaimer() {
++    if (!document.body || (document.body as any).__lumoExtDiscObs) return;
++    sweep(document.body);
++    const obs = new MutationObserver((muts) => {
++      for (const m of muts) {
++        m.addedNodes.forEach((n) => {
++          if (n.nodeType === 1) sweep(n as HTMLElement);
++          else if (n.nodeType === 3 && n.parentElement) sweep(n.parentElement);
++        });
++      }
++    });
++    obs.observe(document.body, { childList: true, subtree: true });
++    (document.body as any).__lumoExtDiscObs = true;
++  }
++
++  ensureSheet();
++  if (document.readyState === 'loading') {
++    document.addEventListener('DOMContentLoaded', watchDisclaimer);
++  } else {
++    watchDisclaimer();
++  }
 +})();
