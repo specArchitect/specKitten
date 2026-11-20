@@ -118,10 +118,10 @@ index 0000000..815c4bd
 +})();
 diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
 new file mode 100644
-index 0000000..f1e8bac
+index 0000000..008e693
 --- /dev/null
 +++ b/webview/bridges/ext-nav-shortcuts.ts
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,142 @@
 +/**
 + * Extended flavor: navigation shortcuts over the live web app UI.
 + *
@@ -172,15 +172,53 @@ index 0000000..f1e8bac
 +  }
 +
 +  /**
-+   * Alt+B / Alt+F toggle root classes enforced by the appearance stylesheet.
-+   * React can replace inline pane styles during re-renders; root classes
-+   * survive those updates without retaining references to pane elements.
++   * Alt+B prefers the native sidebar button so the application state and
++   * restore controls stay synchronized. Root-class toggling is a fallback
++   * for layouts without that button. Alt+F similarly prefers a native
++   * right-pane control, falling back to classes on its host and viewer.
 +   */
++  function nativeSidebarToggle(): HTMLElement | null {
++    return (
++      Array.from(document.querySelectorAll('button')).find(
++        (b) => !!b.querySelector('svg.lucide-panel-left')
++      ) as HTMLElement | undefined
++    ) ?? null;
++  }
++
++  // Prefer the native right-pane toggle, symmetric with panel-left.
++  // If panel-right is absent, look for the folder button in the top bar.
++  function nativeRightPaneToggle(): HTMLElement | null {
++    const byIcon = Array.from(document.querySelectorAll('button')).find(
++      (b) => !!b.querySelector('svg.lucide-panel-right')
++    );
++    if (byIcon) return byIcon as HTMLElement;
++    const cx = window.innerWidth / 2;
++    return (
++      Array.from(document.querySelectorAll('button')).find((b) => {
++        const svg = b.querySelector('svg');
++        if (!svg || !/folder/.test(svg.getAttribute('class') || '')) return false;
++        const r = b.getBoundingClientRect();
++        return r.y < 100 && r.x > cx && r.width > 0;
++      }) as HTMLElement | undefined
++    ) ?? null;
++  }
++
 +  function toggleSidebar() {
++    const native = nativeSidebarToggle();
++    if (native) {
++      native.click();
++      return;
++    }
++    // Fallback: our own class mechanism (ext-ui-css.ts enforces it).
 +    document.documentElement.classList.toggle('ext-no-left-pane');
 +  }
 +
 +  function toggleRightPane() {
++    const native = nativeRightPaneToggle();
++    if (native) {
++      native.click();
++      return;
++    }
 +    document.documentElement.classList.toggle('ext-no-right-pane');
 +  }
 +
@@ -228,10 +266,10 @@ index 0000000..f1e8bac
 +})();
 diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
 new file mode 100644
-index 0000000..c41de12
+index 0000000..8879d86
 --- /dev/null
 +++ b/webview/bridges/ext-ui-css.ts
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,102 @@
 +/**
 + * Extended appearance stylesheet, applied on every page load.
 + * Bundled pages restrict inline styles through CSP. Prefer constructed
@@ -259,7 +297,8 @@ index 0000000..c41de12
 +}
 +/* pane toggles — driven by html classes set by ext-nav-shortcuts.ts */
 +html.ext-no-left-pane .lumo-sidebar-shell { display: none !important; }
-+html.ext-no-right-pane .artifact-panel-host { display: none !important; }
++html.ext-no-right-pane .artifact-panel-host,
++html.ext-no-right-pane aside[aria-label="Artifact panel"] { display: none !important; }
 +/* Disclaimer hidden by the observer below (belt) and inline style (suspenders) */
 +.ext-hide-disclaimer { display: none !important; }
 +`;
