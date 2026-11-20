@@ -7,13 +7,15 @@ feature; vanilla builds do not enable it.
 
 | Patch | Content |
 |---|---|
-| `0001-cargo-feature-extended.patch` | Cargo feature gate |
+| `0001-cargo-feature-extended.patch` | Cargo feature gate and dynamic runtime capabilities |
 | `0002-ext-module.patch` | Extended Rust module declarations |
 | `0003-ext-menu.patch` | Native File, View, Window and Help menus and the Alt-key bridge |
 | `0004-ext-bridges.patch` | Navigation and appearance bridges, plus composer controls |
 | `0005-build-entries.patch` | Webview bridge build entries |
 | `0006-ext-permissions.patch` | Extended command permissions and capabilities |
 | `0007-rust-integration.patch` | Application, window and Quick-Ask integration |
+| `0008-ext-secondary-window.patch` | Secondary windows sharing the application session and desktop bridges |
+| `0009-ext-label-gates.patch` | Desktop IPC label gates for registered secondary windows |
 
 ## Behavior
 
@@ -26,6 +28,9 @@ feature; vanilla builds do not enable it.
 - The repeated chat disclaimer is hidden by matching its text.
 - LUMO_QA_GUEST=1 opts extended launches into guest navigation at the
   configured Lumo origin; ordinary and vanilla routing is unchanged.
+- Window > New Window (Ctrl+N) opens a shared-session secondary window.
+  Secondary windows hide on close; settings, tray Show and sign-in/deep-link
+  routing remain primary-window-oriented.
 - Quick-Ask uses a Linux utility-window hint and squared controls. A
   tiling window manager may still require a user-managed floating rule.
 - Authenticated external Proton windows are not included. No additional

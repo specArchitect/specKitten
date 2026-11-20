@@ -1,0 +1,145 @@
+--- a/src-tauri/src/account.rs
++++ b/src-tauri/src/account.rs
+@@ -83,6 +83,15 @@
+ }
+ 
+ fn require_main_webview(webview: &Webview) -> Result<(), String> {
++    // Extended flavor: secondary Lumo windows (Window > New Window) report
++    // the same account through the same path; the state is app-wide.
++    #[cfg(feature = "extended")]
++    {
++        if crate::ext::secondary_window::is_supported_window(webview.label()) {
++            return Ok(());
++        }
++    }
++    #[cfg(not(feature = "extended"))]
+     if webview.label() == crate::main_window::LABEL {
+         return Ok(());
+     }
+--- a/src-tauri/src/quick_ask.rs
++++ b/src-tauri/src/quick_ask.rs
+@@ -88,6 +88,16 @@
+     webview: tauri::Webview,
+     state: State<'_, PendingQuickAsk>,
+ ) -> Result<Option<String>, String> {
++    // Extended flavor: a secondary window may redeem a pending quick ask too.
++    #[cfg(feature = "extended")]
++    if crate::ext::secondary_window::is_supported_window(webview.label()) {
++        // accepted below
++    } else
++    {
++        warn!("quick-ask take refused from webview {}", webview.label());
++        return Err("Quick ask is only available to the main window".into());
++    }
++    #[cfg(not(feature = "extended"))]
+     if webview.label() != crate::main_window::LABEL {
+         warn!("quick-ask take refused from webview {}", webview.label());
+         return Err("Quick ask is only available to the main window".into());
+--- a/src-tauri/src/feature_flags.rs
++++ b/src-tauri/src/feature_flags.rs
+@@ -54,6 +54,14 @@
+     app_handle: AppHandle,
+     state: State<'_, DesktopFeatureFlags>,
+ ) -> Result<(), String> {
++    // Extended flavor: secondary Lumo windows share app-wide flag state.
++    #[cfg(feature = "extended")]
++    {
++        if !crate::ext::secondary_window::is_supported_window(webview.label()) {
++            return Err("only the main webview may report feature flags".into());
++        }
++    }
++    #[cfg(not(feature = "extended"))]
+     if webview.label() != crate::main_window::LABEL {
+         return Err("only the main webview may report feature flags".into());
+     }
+--- a/src-tauri/src/notifications.rs
++++ b/src-tauri/src/notifications.rs
+@@ -27,6 +27,15 @@
+ }
+ 
+ fn require_main(webview: &Webview) -> Result<(), String> {
++    // Extended flavor: notifications may be requested from secondary windows.
++    #[cfg(feature = "extended")]
++    {
++        if crate::ext::secondary_window::is_supported_window(webview.label()) {
++            return Ok(());
++        }
++        return Err("notifications require the main webview".into());
++    }
++    #[cfg(not(feature = "extended"))]
+     if webview.label() != crate::main_window::LABEL {
+         return Err("notifications require the main webview".into());
+     }
+--- a/src-tauri/src/pdf_export.rs
++++ b/src-tauri/src/pdf_export.rs
+@@ -49,6 +49,14 @@
+     title: Option<String>,
+     file_name: String,
+ ) -> Result<PdfExportResult, String> {
++    // Extended flavor: PDF export works from secondary windows too.
++    #[cfg(feature = "extended")]
++    {
++        if !crate::ext::secondary_window::is_supported_window(webview.label()) {
++            return Err("PDF export requires the main webview".into());
++        }
++    }
++    #[cfg(not(feature = "extended"))]
+     if webview.label() != crate::main_window::LABEL {
+         return Err("PDF export requires the main webview".into());
+     }
+--- a/src-tauri/src/skills.rs
++++ b/src-tauri/src/skills.rs
+@@ -391,11 +391,19 @@
+ }
+ 
+ fn require_main(label: &str) -> Result<(), String> {
++    // Extended flavor: secondary windows share the app-wide skill cache.
++    #[cfg(feature = "extended")]
++    if crate::ext::secondary_window::is_supported_window(label) {
++        return Ok(());
++    }
++    #[cfg(not(feature = "extended"))]
+     if label == crate::main_window::LABEL {
+-        Ok(())
++        return Ok(());
+     } else {
+-        Err("Skill cache requires the main webview".into())
++        return Err("Skill cache requires the main webview".into());
+     }
++    #[cfg(feature = "extended")]
++    Err("Skill cache requires the main webview".into())
+ }
+ 
+ #[derive(Deserialize)]
+--- a/src-tauri/src/tools/commands.rs
++++ b/src-tauri/src/tools/commands.rs
+@@ -287,6 +287,14 @@
+     app_handle: AppHandle,
+     coordinator: State<'_, ScheduleCoordinator>,
+ ) -> Result<ScheduleToolContext, String> {
++    // Extended flavor: schedule execution is app-wide; secondaries qualify.
++    #[cfg(feature = "extended")]
++    {
++        if !crate::ext::secondary_window::is_supported_window(webview.label()) {
++            return Err("schedule execution requires the main webview".into());
++        }
++    }
++    #[cfg(not(feature = "extended"))]
+     if webview.label() != crate::main_window::LABEL {
+         return Err("schedule execution requires the main webview".into());
+     }
+@@ -322,6 +330,14 @@
+         .map(|context| context.run_id.clone());
+     let authorization = match schedule_context {
+         Some(context) => {
++            // Extended flavor: schedule execution is app-wide; secondaries qualify.
++            #[cfg(feature = "extended")]
++            {
++                if !crate::ext::secondary_window::is_supported_window(webview.label()) {
++                    return Err("schedule execution requires the main webview".into());
++                }
++            }
++            #[cfg(not(feature = "extended"))]
+             if webview.label() != crate::main_window::LABEL {
+                 return Err("schedule execution requires the main webview".into());
+             }

@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
 new file mode 100644
-index 0000000..325de3d
+index 0000000..00767e9
 --- /dev/null
 +++ b/src-tauri/src/ext/menu.rs
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,282 @@
 +//! standard application menu for the extended flavor.
 +//!
 +//! Upstream attaches a minimal menubar (tray.rs) on Linux/macOS. Extended:
@@ -16,7 +16,9 @@ index 0000000..325de3d
 +//!            — reset is settings-window-gated upstream, we route there
 +//!            rather than duplicating its dialog flow), Show Logs, Quit
 +//!   View   → Reload, Zoom In/Out/Actual Size, Fullscreen
-+//!   Window → Minimize, Close (hide-to-tray semantics)
++//!   Window → New Window (Ctrl+N, secondary viewer window — see
++//!            secondary_window.rs for the degradation list), Minimize,
++//!            Close (hide-to-tray semantics)
 +//!   Help   → Help and feedback (external browser), About
 +
 +use log::warn;
@@ -140,9 +142,16 @@ index 0000000..325de3d
 +    )?;
 +
 +    // ---- Window ----
++    let new_window =
++        MenuItem::with_id(app, "ext-new-window", "New Window", true, Some("CmdOrCtrl+N"))?;
 +    let minimize = MenuItem::with_id(app, "ext-minimize", "Minimize", true, Some("CmdOrCtrl+M"))?;
 +    let close = MenuItem::with_id(app, "ext-close", "Close", true, None::<&str>)?;
-+    let window_menu = Submenu::with_items(app, "Window", true, &[&minimize, &close])?;
++    let window_menu = Submenu::with_items(
++        app,
++        "Window",
++        true,
++        &[&new_window, &PredefinedMenuItem::separator(app)?, &minimize, &close],
++    )?;
 +
 +    // ---- Help ----
 +    let help_feedback =
@@ -164,6 +173,11 @@ index 0000000..325de3d
 +pub fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
 +    match event.id.as_ref() {
 +        "ext-quit" => app.exit(0),
++        "ext-new-window" => {
++            if let Err(e) = crate::ext::secondary_window::spawn(app) {
++                warn!("lumo-ext: new window failed: {e}");
++            }
++        }
 +        "ext-about" => show_about(app),
 +        "ext-clear-data" => open_settings(app),
 +        "ext-show-logs" => open_logs_dir(app),
@@ -271,12 +285,13 @@ index 0000000..325de3d
 +        None => warn!("lumo-ext: log directory not found"),
 +    }
 +}
++
 diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
 new file mode 100644
-index 0000000..9275e1c
+index 0000000..f040634
 --- /dev/null
 +++ b/webview/bridges/ext-menu.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,52 @@
 +/**
 + * Extended menu bridge, injected only in extended Lumo webviews.
 + * Bare Alt taps invoke the native menu command; chord releases do not.
@@ -328,3 +343,4 @@ index 0000000..9275e1c
 +    chorded = false;
 +  }, true);
 +})();
++

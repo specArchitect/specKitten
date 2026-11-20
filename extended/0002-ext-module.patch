@@ -1,13 +1,14 @@
 diff --git a/src-tauri/src/ext/mod.rs b/src-tauri/src/ext/mod.rs
 new file mode 100644
-index 0000000..b560c2d
+index 0000000..cdd6d61
 --- /dev/null
 +++ b/src-tauri/src/ext/mod.rs
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +//! Extended-flavor features, compiled only with the `extended` cargo feature.
 +//!
 +//! Everything in this module is inert in vanilla builds (guard in lib.rs).
 +
 +// Appearance styles use the webview bridge ext-ui-css.ts (initialization script).
 +pub mod menu; // Native menu and window actions.
++pub mod secondary_window; // Secondary Lumo windows.
 +// Navigation shortcuts are webview-side only (webview/bridges/ext-nav-shortcuts.ts).

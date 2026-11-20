@@ -72,6 +72,10 @@ modules:
         path: extended/0006-ext-permissions.patch
       - type: patch
         path: extended/0007-rust-integration.patch
+      - type: patch
+        path: extended/0008-ext-secondary-window.patch
+      - type: patch
+        path: extended/0009-ext-label-gates.patch
       - type: file
         path: me.proton.Lumo.desktop
       - type: file
