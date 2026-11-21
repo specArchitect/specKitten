@@ -31,6 +31,8 @@ feature; vanilla builds do not enable it.
 - Window > New Window (Ctrl+N) opens a shared-session secondary window.
   Secondary windows hide on close; settings, tray Show and sign-in/deep-link
   routing remain primary-window-oriented.
+- Secondary windows receive all four extended bridges and menu shortcuts;
+  window-scoped actions target the focused window.
 - Quick-Ask uses a Linux utility-window hint and squared controls. A
   tiling window manager may still require a user-managed floating rule.
 - Authenticated external Proton windows are not included. No additional

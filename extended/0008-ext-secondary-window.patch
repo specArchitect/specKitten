@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/secondary_window.rs b/src-tauri/src/ext/secondary_window.rs
 new file mode 100644
-index 0000000..57b48ca
+index 0000000..175092f
 --- /dev/null
 +++ b/src-tauri/src/ext/secondary_window.rs
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,174 @@
 +//! Secondary Lumo windows, available only in the extended flavor.
 +//!
 +//! Navigate directly to LUMO_URL because bundled sign-in/resume routes
@@ -14,7 +14,6 @@ index 0000000..57b48ca
 +//! Hidden windows remain registered and retain their unique labels.
 +//! Settings, tray Show, single-instance and deep-link routing still
 +//! target the primary window.
-+//! The native menubar and extended shortcut bridges are primary-only.
 +
 +use std::collections::HashSet;
 +use std::sync::Mutex;
@@ -109,8 +108,10 @@ index 0000000..57b48ca
 +        .prevent_overflow();
 +
 +    // Full upstream bridge set, mirroring main_window::build so the web app
-+    // behaves identically. Extended bridges except ext-ui-css are omitted:
-+    // the Alt bridge's handler attaches the menubar to the primary only.
++    // behaves identically — INCLUDING all four extended bridges (Alt-menu
++    // toggle, nav shortcuts, ui-css, composer): the toggle and
++    // fullscreen handlers are per-window (menu.rs) and accept secondary
++    // labels, so every window gets the full shortcut set.
 +    builder = builder
 +        .initialization_script(format!(
 +            "window.lumoDesktopVersion = {};",
@@ -126,7 +127,10 @@ index 0000000..57b48ca
 +        .initialization_script(include_str!("../../dist/scripts/quick-ask.js"))
 +        .initialization_script(include_str!("../../dist/scripts/download-feedback.js"))
 +        .initialization_script(include_str!("../../dist/scripts/theme-reporter.js"))
-+        .initialization_script(include_str!("../../dist/scripts/ext-ui-css.js"));
++        .initialization_script(include_str!("../../dist/scripts/ext-ui-css.js"))
++        .initialization_script(include_str!("../../dist/scripts/ext-menu.js"))
++        .initialization_script(include_str!("../../dist/scripts/ext-nav-shortcuts.js"))
++        .initialization_script(include_str!("../../dist/scripts/ext-composer.js"));
 +
 +    builder = builder
 +        .on_navigation({

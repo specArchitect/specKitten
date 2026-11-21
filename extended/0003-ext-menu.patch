@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
 new file mode 100644
-index 0000000..00767e9
+index 0000000..53ebeec
 --- /dev/null
 +++ b/src-tauri/src/ext/menu.rs
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,315 @@
 +//! standard application menu for the extended flavor.
 +//!
 +//! Upstream attaches a minimal menubar (tray.rs) on Linux/macOS. Extended:
@@ -11,56 +11,77 @@ index 0000000..00767e9
 +//! via the in-page key bridge re-attaches it. All items are muda-backed;
 +//! about/quit semantics mirror upstream tray.rs idioms.
 +//!
++//! Multi-window (secondary windows, Window > New Window): EVERY Lumo
++//! window — primary or secondary — gets the full toggle and all menu
++//! accelerators. Per-window state (set of labels showing their menubar),
++//! per-window toggle, and all window-scoped actions (reload, zoom,
++//! fullscreen, minimize, close) route to the focused window, which is the
++//! window whose menubar the user interacted with. Global actions (quit,
++//! about, clear data, logs, help, new window) stay app-scoped.
++//!
 +//! wiring:
 +//!   File   → Clear application data (opens Settings on the reset tab
 +//!            — reset is settings-window-gated upstream, we route there
 +//!            rather than duplicating its dialog flow), Show Logs, Quit
 +//!   View   → Reload, Zoom In/Out/Actual Size, Fullscreen
 +//!   Window → New Window (Ctrl+N, secondary viewer window — see
-+//!            secondary_window.rs for the degradation list), Minimize,
-+//!            Close (hide-to-tray semantics)
++//!            secondary_window.rs), Minimize, Close (hide-to-tray)
 +//!   Help   → Help and feedback (external browser), About
 +
 +use log::warn;
 +use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-+use tauri::{AppHandle, Manager};
++use tauri::{AppHandle, Manager, WebviewWindow};
 +
 +use crate::main_window;
 +
-+/// Per-app menubar visibility. Managed state, registered in setup.
-+pub struct MenuVisible(pub std::sync::atomic::AtomicBool);
++/// Per-window menubar visibility. Managed state, registered in setup:
++/// the set holds the labels of windows whose menubar is currently attached.
++pub struct MenuVisible(pub std::sync::Mutex<std::collections::HashSet<String>>);
 +
 +impl MenuVisible {
-+    fn visible(&self) -> bool {
-+        self.0.load(std::sync::atomic::Ordering::SeqCst)
++    fn is_shown(&self, label: &str) -> bool {
++        self.0
++            .lock()
++            .map(|set| set.contains(label))
++            .unwrap_or(false)
 +    }
-+    fn set(&self, v: bool) {
-+        self.0.store(v, std::sync::atomic::Ordering::SeqCst);
++    fn set_shown(&self, label: &str, shown: bool) {
++        if let Ok(mut set) = self.0.lock() {
++            if shown {
++                set.insert(label.to_owned());
++            } else {
++                set.remove(label);
++            }
++        }
 +    }
 +}
 +
-+/// toggle, invoked from the in-page Alt key bridge.
++/// toggle, invoked from the in-page Alt key bridge. Works on every Lumo
++/// window (primary + secondaries, see secondary_window::is_supported_window):
++/// the bridge script runs in each window and reports its own webview, so the
++/// toggle attaches/detaches THAT window's menubar.
 +#[tauri::command]
 +pub fn ext_toggle_menu(app_handle: AppHandle, webview: tauri::Webview) -> Result<(), String> {
-+    if webview.label() != main_window::LABEL {
++    let label = webview.label().to_string();
++    if !crate::ext::secondary_window::is_supported_window(&label) {
 +        return Ok(());
 +    }
-+    let Some(window) = app_handle.get_webview_window(main_window::LABEL) else {
++    let Some(window) = app_handle.get_webview_window(&label) else {
 +        return Ok(());
 +    };
 +    let state = app_handle.state::<MenuVisible>();
-+    if state.visible() {
++    if state.is_shown(&label) {
 +        if let Err(e) = window.remove_menu() {
 +            warn!("lumo-ext: remove_menu failed: {e}");
 +        }
-+        state.set(false);
++        state.set_shown(&label, false);
 +    } else {
 +        match build_ext_menu(&app_handle) {
 +            Ok(menu) => {
 +                if let Err(e) = window.set_menu(menu) {
 +                    warn!("lumo-ext: set_menu failed: {e}");
 +                } else {
-+                    state.set(true);
++                    state.set_shown(&label, true);
 +                }
 +            }
 +            Err(e) => warn!("lumo-ext: menu build failed: {e}"),
@@ -68,8 +89,8 @@ index 0000000..00767e9
 +    }
 +
 +    // GTK menu interactions can leave focus outside the page. Return focus
-+    // to the main webview after attaching or detaching the menu so the page
-+    // can receive subsequent Alt key events.
++    // to the calling webview after attaching or detaching the menu so its
++    // bridge can receive subsequent Alt key events.
 +    if let Err(e) = window.set_focus() {
 +        warn!("lumo-ext: refocus after menu toggle failed: {e}");
 +    }
@@ -91,13 +112,18 @@ index 0000000..00767e9
 +    let _ = app_handle; // macOS menu bar is native and permanent; the attach command is Linux/Windows-only.
 +}
 +
-+/// native fullscreen toggle — reused by the alt+f nav shortcut.
++/// native fullscreen toggle — reused by the alt+f nav shortcut. Acts on
++/// the window that invoked it (works from any Lumo window).
 +#[tauri::command]
 +pub fn ext_toggle_fullscreen(app_handle: AppHandle, webview: tauri::Webview) -> Result<(), String> {
-+    if webview.label() != main_window::LABEL {
++    let label = webview.label().to_string();
++    if !crate::ext::secondary_window::is_supported_window(&label) {
 +        return Ok(());
 +    }
-+    toggle_fullscreen(&app_handle);
++    if let Some(window) = app_handle.get_webview_window(&label) {
++        let current = window.is_fullscreen().unwrap_or(false);
++        let _ = window.set_fullscreen(!current);
++    }
 +    Ok(())
 +}
 +
@@ -167,10 +193,21 @@ index 0000000..00767e9
 +    Menu::with_items(app, &[&file_menu, &view_menu, &window_menu, &help_menu])
 +}
 +
++/// The window whose menubar the user is interacting with. Menu events carry
++/// no window attribution (muda ids are global), so window-scoped actions
++/// route to the focused window — clicking another window's menubar hands it
++/// OS focus first, making this the correct target in practice.
++fn focused_webview_window(app: &AppHandle) -> Option<WebviewWindow<tauri::Wry>> {
++    let window = app.get_focused_window()?;
++    app.get_webview_window(window.label())
++}
++
 +/// Route ext-* menu events. Registered once from app setup (tray.rs pattern:
 +/// one app-level listener; ext ids cannot collide with upstream tray ids).
 +/// Signature matches `App::on_menu_event` bounds: takes owned values.
 +pub fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
++    // Window-scoped actions target the focused window; None = nothing to do.
++    let target = focused_webview_window(app);
 +    match event.id.as_ref() {
 +        "ext-quit" => app.exit(0),
 +        "ext-new-window" => {
@@ -181,20 +218,31 @@ index 0000000..00767e9
 +        "ext-about" => show_about(app),
 +        "ext-clear-data" => open_settings(app),
 +        "ext-show-logs" => open_logs_dir(app),
-+        "ext-reload" => eval_main(app, "location.reload()"),
-+        "ext-zoom-in" => adjust_zoom(app, 0.1),
-+        "ext-zoom-out" => adjust_zoom(app, -0.1),
-+        "ext-zoom-reset" => set_zoom(app, 1.0),
-+        "ext-fullscreen" => toggle_fullscreen(app),
++        "ext-reload" => {
++            if let Some(w) = &target {
++                if let Err(e) = w.eval("location.reload()") {
++                    warn!("lumo-ext: eval failed: {e}");
++                }
++            }
++        }
++        "ext-zoom-in" => adjust_zoom(&target, 0.1),
++        "ext-zoom-out" => adjust_zoom(&target, -0.1),
++        "ext-zoom-reset" => set_zoom(&target, 1.0),
++        "ext-fullscreen" => {
++            if let Some(w) = &target {
++                let current = w.is_fullscreen().unwrap_or(false);
++                let _ = w.set_fullscreen(!current);
++            }
++        }
 +        "ext-minimize" => {
-+            if let Some(w) = app.get_webview_window(main_window::LABEL) {
++            if let Some(w) = &target {
 +                let _ = w.minimize();
 +            }
 +        }
 +        "ext-close" => {
 +            // Mirror upstream close semantics: hide to tray, never destroy.
 +            // (main_window::hide is private; replicate its 4-line body.)
-+            if let Some(window) = app.get_webview_window(main_window::LABEL) {
++            if let Some(window) = &target {
 +                if let Err(e) = window.hide() {
 +                    warn!("lumo-ext: hide failed: {e}");
 +                }
@@ -209,19 +257,11 @@ index 0000000..00767e9
 +    }
 +}
 +
-+fn eval_main(app: &AppHandle, js: &str) {
-+    if let Some(w) = app.get_webview_window(main_window::LABEL) {
-+        if let Err(e) = w.eval(js) {
-+            warn!("lumo-ext: eval failed: {e}");
-+        }
-+    }
-+}
-+
 +/// Current zoom factor, tracked app-side because WebviewWindow exposes no getter.
 +static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(10);
 +
-+fn adjust_zoom(app: &AppHandle, delta: f64) {
-+    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++fn adjust_zoom(target: &Option<WebviewWindow<tauri::Wry>>, delta: f64) {
++    if let Some(w) = target {
 +        // Stored as percent (u32) to keep the atomic lock-free.
 +        let current = f64::from(ZOOM.load(std::sync::atomic::Ordering::Relaxed)) / 10.0;
 +        let next = (current + delta).clamp(0.5, 2.0);
@@ -233,20 +273,13 @@ index 0000000..00767e9
 +    }
 +}
 +
-+fn set_zoom(app: &AppHandle, factor: f64) {
-+    if let Some(w) = app.get_webview_window(main_window::LABEL) {
++fn set_zoom(target: &Option<WebviewWindow<tauri::Wry>>, factor: f64) {
++    if let Some(w) = target {
 +        if let Err(e) = w.set_zoom(factor) {
 +            warn!("lumo-ext: set_zoom failed: {e}");
 +        } else {
 +            ZOOM.store((factor * 10.0) as u32, std::sync::atomic::Ordering::Relaxed);
 +        }
-+    }
-+}
-+
-+fn toggle_fullscreen(app: &AppHandle) {
-+    if let Some(w) = app.get_webview_window(main_window::LABEL) {
-+        let current = w.is_fullscreen().unwrap_or(false);
-+        let _ = w.set_fullscreen(!current);
 +    }
 +}
 +
@@ -288,10 +321,10 @@ index 0000000..00767e9
 +
 diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
 new file mode 100644
-index 0000000..f040634
+index 0000000..d68cc23
 --- /dev/null
 +++ b/webview/bridges/ext-menu.ts
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,53 @@
 +/**
 + * Extended menu bridge, injected only in extended Lumo webviews.
 + * Bare Alt taps invoke the native menu command; chord releases do not.
@@ -343,4 +376,5 @@ index 0000000..f040634
 +    chorded = false;
 +  }, true);
 +})();
++
 +
