@@ -22,6 +22,8 @@ feature; vanilla builds do not enable it.
 - Bare Alt toggles the native menubar; shortcut chord releases do not.
 - Navigation shortcuts operate on web-app controls. Missing selectors
   log a diagnostic and leave the page unchanged.
+- Alt+R toggles the latest outer work-stream disclosure; Alt+M opens
+  or closes the model chooser.
 - Ctrl+Enter with text stops an active response, waits for the send
   control, and submits the composed text. While idle it submits normally.
 - Extended appearance rules square corners and adjust scrollbars.

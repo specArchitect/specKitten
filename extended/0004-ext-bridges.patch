@@ -195,12 +195,42 @@ index 0000000..0631596
 +    }
 +  }
 +})();
+diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
+index d68cc23..e3019dc 100644
+--- a/webview/bridges/ext-menu.ts
++++ b/webview/bridges/ext-menu.ts
+@@ -3,6 +3,10 @@
+  * Bare Alt taps invoke the native menu command; chord releases do not.
+  * A non-Alt keydown marks the press as chorded until its keyup, preventing
+  * shortcut releases from transferring keyboard focus to the GTK menu.
++ *
++ *    Preserve chorded across blur: opening a chooser can move focus before
++ *    Alt is released. Clearing only altHeld prevents that release from
++ *    masquerading as a bare tap; the next Alt keydown resets the chord.
+  */
+ 
+ import { tauriInvoke } from '../shared/tauri';
+@@ -42,12 +46,9 @@ import { tauriInvoke } from '../shared/tauri';
+     true
+   );
+ 
+-  // Focus loss while Alt is held (menubar grab, window switch): reset state
+-  // so the next press starts clean. No toggle fires on blur.
++  // Focus loss may occur mid-chord. Clear altHeld but preserve chorded so
++  // that Alt release cannot toggle the menu. The next Alt keydown resets it.
+   window.addEventListener('blur', () => {
+     altHeld = false;
+-    chorded = false;
+   }, true);
+ })();
+-
+-
 diff --git a/webview/bridges/ext-nav-shortcuts.ts b/webview/bridges/ext-nav-shortcuts.ts
 new file mode 100644
-index 0000000..008e693
+index 0000000..bf9d1c6
 --- /dev/null
 +++ b/webview/bridges/ext-nav-shortcuts.ts
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,200 @@
 +/**
 + * Extended flavor: navigation shortcuts over the live web app UI.
 + *
@@ -215,6 +245,13 @@ index 0000000..008e693
 + *   alt+f → toggle right pane
 + *   alt+n → new project chat
 + *   alt+g → new incognito chat (toggle #ghost-chat-toggle)
++ *   alt+r → reveal/hide the RUNNING agent's work stream (outer
++ *           disclosure only: button.thinking-path-header — the nested
++ *           "Reasoning" accordion inside.thinking-path-steps is NOT
++ *           touched; it is a different element and never matches)
++ *   alt+m → show/close the model chooser pop-up (button.model-mode-trigger;
++ *           close path = synthesized Escape keydown to dismiss
++ *           the role=dialog dropdown from any focus point)
 + *   ctrl+shift+, → open the WEB app's settings (aria "Settings");
 + *                   distinct from the desktop settings shortcut
 + */
@@ -292,6 +329,55 @@ index 0000000..008e693
 +    document.documentElement.classList.toggle('ext-no-left-pane');
 +  }
 +
++  /**
++   * Alt+R toggles the last thinking-path-header: the current or most recent
++   * response. This is the outer work-stream disclosure, not its nested
++   * Reasoning accordion; earlier response disclosures remain unchanged.
++   */
++  function toggleCurrentRunDetails() {
++    const headers = document.querySelectorAll(
++      'button.thinking-path-header'
++    );
++    if (!headers.length) {
++      console.warn('[lumo-ext] no thinking-path-header on page');
++      return;
++    }
++    (headers[headers.length - 1] as HTMLElement).click();
++  }
++
++  /**
++   * Alt+M opens the chooser by clicking button.model-mode-trigger. When it
++   * is expanded or its dialog is present, send Escape to close it.
++   */
++  function toggleModelChooser() {
++    const btn = document.querySelector(
++      'button.model-mode-trigger'
++    ) as HTMLElement | null;
++    if (!btn) {
++      console.warn('[lumo-ext] no model-mode-trigger on page');
++      return;
++    }
++    const open =
++      btn.getAttribute('aria-expanded') === 'true' ||
++      !!document.querySelector('[role="dialog"]');
++    if (open) {
++      const target =
++        document.activeElement instanceof HTMLElement
++          ? document.activeElement
++          : document.body;
++      target.dispatchEvent(
++        new KeyboardEvent('keydown', {
++          key: 'Escape',
++          code: 'Escape',
++          keyCode: 27,
++          bubbles: true,
++        })
++      );
++      return;
++    }
++    btn.click();
++  }
++
 +  function toggleRightPane() {
 +    const native = nativeRightPaneToggle();
 +    if (native) {
@@ -335,6 +421,8 @@ index 0000000..008e693
 +        case 'n': clickControl('newChat'); handled = true; break;
 +        case 'g': clickControl('incognito'); handled = true; break;
 +        case 'f': toggleRightPane(); handled = true; break;
++        case 'r': toggleCurrentRunDetails(); handled = true; break;
++        case 'm': toggleModelChooser(); handled = true; break;
 +      }
 +      if (!handled) return;
 +      e.preventDefault();
