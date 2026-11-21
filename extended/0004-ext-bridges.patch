@@ -1,19 +1,14 @@
 diff --git a/webview/bridges/ext-composer.ts b/webview/bridges/ext-composer.ts
 new file mode 100644
-index 0000000..815c4bd
+index 0000000..0631596
 --- /dev/null
 +++ b/webview/bridges/ext-composer.ts
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,191 @@
 +/**
-+ * Extended flavor: composer enhancements.
-+ * Ctrl+Enter stops generation while streaming (the send
-+ *      control morphs in place; stop is an anonymous.button-for-icon in the
-+ *      composer section whose SVG is a square-with-bar shape — during
-+ *      streaming the composer's primary icon control IS the stop button).
-+ *      Idle Ctrl+Enter falls through to the app's own submit.
-+ * composer horizontal scrollbar for long unbroken lines.
-+ *
-+ * Initialization script; runs on every page load.
++ * Extended composer controls, initialized on every page load.
++ * Ctrl+Enter with text stops an active response, waits for the send control,
++ * then submits the composed text. Empty composers do nothing; idle
++ * composers submit normally. Scrollbar rules remain scoped to the composer.
 + */
 +
 +(function () {
@@ -40,39 +35,123 @@ index 0000000..815c4bd
 +    return null;
 +  }
 +
-+  // ---- Ctrl+Enter = stop while streaming ------------------------------
++  // Ctrl+Enter steers with the primary send/stop control in the composer
++  // section. The send asset is lumo-arrow; the older SVG has one M5 12h14
++  // path. The attachment button also has M12 5v14 and must not match.
++  // Controls are section siblings, not children of composer-text-wrapper.
++  // Require focused, non-empty composer text before handling the shortcut.
 +  if (ARM_F4) {
-+    const STOP_SVG_PREFIX = 'M5 12h14'; // send arrow; during streaming the
-+    // same slot hosts the stop glyph — distinguishing is positional: the
-+    // send/stop control is the LAST anonymous icon button in the composer
-+    // section's control row nearest the composer text.
-+    function streamingStopCandidate(): HTMLElement | null {
-+      const composer = firstMatch(SELECTORS.composer);
-+      if (!composer) return null;
-+      const wrap = composer.closest('.composer-text-wrapper') ?? composer;
-+      const container = wrap.parentElement ?? wrap;
-+      const buttons = Array.from(
-+        container.querySelectorAll<HTMLElement>('button.button-for-icon:not([aria-label])')
++    const STEER_TIMEOUT_MS = 4000;
++
++    function composerSection(): HTMLElement | null {
++      const pm = firstMatch(SELECTORS.composer);
++      return pm ? (pm.closest('section') as HTMLElement | null) : null;
++    }
++
++    function composer(): HTMLElement | null {
++      return firstMatch(SELECTORS.composer);
++    }
++
++    function primaryAction(): HTMLElement | null {
++      const sect = composerSection();
++      if (!sect) return null;
++      const btns = Array.from(
++        sect.querySelectorAll<HTMLElement>('button.button-for-icon')
 +      );
-+      if (buttons.length === 0) return null;
-+      // While streaming, the control row trades the arrow for the stop
-+      // glyph; heuristically the stop is present iff composer is disabled.
-+      const editable = composer.getAttribute('contenteditable');
-+      if (editable === 'false') return buttons[buttons.length - 1] ?? null;
++      for (const b of btns) {
++        const solid = /\bsolid\b/.test(b.className);
++        const img = b.querySelector('img');
++        if (solid || img) return b;
++      }
 +      return null;
++    }
++
++    function labeledStop(): HTMLElement | null {
++      const sect = composerSection();
++      if (!sect) return null;
++      for (const b of Array.from(sect.querySelectorAll<HTMLButtonElement>('button'))) {
++        const al = (b.getAttribute('aria-label') ?? '').toLowerCase();
++        if (/\bstop\b/.test(al)) return b as HTMLElement;
++      }
++      return null;
++    }
++
++    function isSendGlyph(btn: HTMLElement): boolean {
++      const img = btn.querySelector('img');
++      if (img) return /lumo-arrow/.test(img.getAttribute('src') ?? '');
++      const path0 = btn.querySelector('svg path');
++      if (path0 && !btn.querySelector('svg path:nth-of-type(2)')) {
++        return ((path0.getAttribute('d') ?? '').trim().startsWith('M5 12h14'));
++      }
++      return false;
++    }
++
++    function composerText(pm: HTMLElement): string {
++      // Textarea composers expose value rather than innerText; retain
++      // innerText support for contenteditable composer variants.
++      const ta = pm as unknown as HTMLTextAreaElement;
++      if (typeof ta.value === 'string') return ta.value;
++      return pm.innerText ?? '';
++    }
++
++    function busy(btn: HTMLElement): boolean {
++      return btn.getAttribute('aria-busy') === 'true' ||
++        (btn as HTMLButtonElement).disabled === true;
++    }
++
++    function agentRunning(): boolean {
++      // A present primary control without the send glyph represents
++      // an active response; a missing control is treated as idle.
++      const btn = primaryAction();
++      if (!btn) return false;
++      return !isSendGlyph(btn) || busy(btn);
++    }
++
++    function clickEl(btn: HTMLElement) {
++      btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 +    }
 +
 +    window.addEventListener(
 +      'keydown',
 +      (e) => {
-+        if (!(e.ctrlKey && e.key === 'Enter' && !e.altKey && !e.metaKey)) return;
-+        const stop = streamingStopCandidate();
-+        if (stop) {
-+          e.preventDefault();
-+          e.stopPropagation();
-+          stop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
++        if (!(e.ctrlKey && (e.key === 'Enter' || e.keyCode === 13) && !e.altKey && !e.metaKey)) return;
++        const pm = composer();
++        if (!pm) return;
++        const ae = document.activeElement;
++        if (!(ae === pm || (ae && pm.contains(ae)))) return; // focus gate
++        if (!composerText(pm).trim()) return;                 // empty: no-op
++        const sect = composerSection();
++        if (!sect) return;
++        e.preventDefault();
++        e.stopPropagation();
++        if ((window as unknown as Record<string, unknown>).__lumoSteerBusy) return;
++        (window as unknown as Record<string, unknown>).__lumoSteerBusy = true;
++        const release = () => {
++          (window as unknown as Record<string, unknown>).__lumoSteerBusy = false;
++        };
++        if (!agentRunning()) {
++          // Idle: plain submit (same effect as Enter).
++          const btn = primaryAction();
++          release();
++          if (btn) clickEl(btn);
++          return;
 +        }
-+        // else: fall through — composer handles Enter/submit natively.
++        // Stop, wait for the send control, then submit. Textarea composers
++        // are not contenteditable, so that property cannot gate this transition.
++        const stop = primaryAction();
++        if (stop) clickEl(stop);
++        const started = performance.now();
++        const timer = window.setInterval(() => {
++          const btn2 = primaryAction();
++          if (btn2 && isSendGlyph(btn2) && !busy(btn2) && !labeledStop()) {
++            window.clearInterval(timer);
++            release();
++            clickEl(btn2);                   // resubmit — text still in composer
++          } else if (performance.now() - started > STEER_TIMEOUT_MS) {
++            window.clearInterval(timer);
++            release();                        // bail: text stays, nothing sent
++          }
++        }, 100);
 +      },
 +      true
 +    );
