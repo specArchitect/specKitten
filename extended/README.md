@@ -19,7 +19,8 @@ feature; vanilla builds do not enable it.
 
 ## Behavior
 
-- Bare Alt toggles the native menubar; shortcut chord releases do not.
+- The native menubar stays visible in every supported window. Bare Alt
+  cannot detach it.
 - Navigation shortcuts operate on web-app controls. Missing selectors
   log a diagnostic and leave the page unchanged.
 - Alt+R toggles the latest outer work-stream disclosure; Alt+M opens

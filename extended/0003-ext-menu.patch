@@ -1,41 +1,30 @@
 diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
 new file mode 100644
-index 0000000..53ebeec
+index 0000000..a28d0cd
 --- /dev/null
 +++ b/src-tauri/src/ext/menu.rs
-@@ -0,0 +1,315 @@
-+//! standard application menu for the extended flavor.
+@@ -0,0 +1,321 @@
++//! Standard application menu for the extended flavor.
 +//!
-+//! Upstream attaches a minimal menubar (tray.rs) on Linux/macOS. Extended:
-+//! a fuller menu is built on demand. Hidden by default: Alt (toggle)
-+//! via the in-page key bridge re-attaches it. All items are muda-backed;
-+//! about/quit semantics mirror upstream tray.rs idioms.
++//! Attach the full menu at startup and when secondary windows spawn.
++//! ext_toggle_menu is attach-only: keeping the menu visible avoids GTK
++//! focus loss that can otherwise prevent the page receiving later Alt taps.
 +//!
-+//! Multi-window (secondary windows, Window > New Window): EVERY Lumo
-+//! window — primary or secondary — gets the full toggle and all menu
-+//! accelerators. Per-window state (set of labels showing their menubar),
-+//! per-window toggle, and all window-scoped actions (reload, zoom,
-+//! fullscreen, minimize, close) route to the focused window, which is the
-+//! window whose menubar the user interacted with. Global actions (quit,
-+//! about, clear data, logs, help, new window) stay app-scoped.
++//! Menu items use muda; About and Quit follow the upstream tray behavior.
++//! Each supported window receives the menu and its accelerators. Window
++//! actions target the focused window because muda events lack a window
++//! label; clicking a menubar focuses that window. Quit, About, Clear Data,
++//! Logs, Help and New Window remain application-wide.
 +//!
-+//! wiring:
-+//!   File   → Clear application data (opens Settings on the reset tab
-+//!            — reset is settings-window-gated upstream, we route there
-+//!            rather than duplicating its dialog flow), Show Logs, Quit
-+//!   View   → Reload, Zoom In/Out/Actual Size, Fullscreen
-+//!   Window → New Window (Ctrl+N, secondary viewer window — see
-+//!            secondary_window.rs), Minimize, Close (hide-to-tray)
-+//!   Help   → Help and feedback (external browser), About
++//! Clear Data opens the primary Settings reset tab rather than duplicating
++//! its dialog flow. Close hides the window; the tray owns application lifetime.
 +
 +use log::warn;
 +use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 +use tauri::{AppHandle, Manager, WebviewWindow};
 +
-+use crate::main_window;
-+
-+/// Per-window menubar visibility. Managed state, registered in setup:
-+/// the set holds the labels of windows whose menubar is currently attached.
++/// Labels of windows whose menubar is attached. Registered during setup;
++/// the always-visible menu path only adds labels.
 +pub struct MenuVisible(pub std::sync::Mutex<std::collections::HashSet<String>>);
 +
 +impl MenuVisible {
@@ -56,56 +45,73 @@ index 0000000..53ebeec
 +    }
 +}
 +
-+/// toggle, invoked from the in-page Alt key bridge. Works on every Lumo
-+/// window (primary + secondaries, see secondary_window::is_supported_window):
-+/// the bridge script runs in each window and reports its own webview, so the
-+/// toggle attaches/detaches THAT window's menubar.
++/// Attach the menu and return focus to the calling webview. If already
++/// attached, leave it visible; the Alt bridge cannot hide it.
 +#[tauri::command]
 +pub fn ext_toggle_menu(app_handle: AppHandle, webview: tauri::Webview) -> Result<(), String> {
 +    let label = webview.label().to_string();
 +    if !crate::ext::secondary_window::is_supported_window(&label) {
 +        return Ok(());
 +    }
-+    let Some(window) = app_handle.get_webview_window(&label) else {
-+        return Ok(());
-+    };
-+    let state = app_handle.state::<MenuVisible>();
-+    if state.is_shown(&label) {
-+        if let Err(e) = window.remove_menu() {
-+            warn!("lumo-ext: remove_menu failed: {e}");
++    // Always-visible mode: attach-only. Shown means stay shown; the only
++    // remaining effect is the reliability refocus (menu interactions park
++    // focus inside the GTK menu shell — handing it back to the webview keeps
++    // subsequent Alt taps reachable). Harmless when already shown.
++    attach_menu_to_window(&app_handle, &label);
++    if let Some(window) = app_handle.get_webview_window(&label) {
++        if let Err(e) = window.set_focus() {
++            warn!("lumo-ext: refocus after menu attach failed: {e}");
 +        }
-+        state.set_shown(&label, false);
-+    } else {
-+        match build_ext_menu(&app_handle) {
-+            Ok(menu) => {
-+                if let Err(e) = window.set_menu(menu) {
-+                    warn!("lumo-ext: set_menu failed: {e}");
-+                } else {
-+                    state.set_shown(&label, true);
-+                }
-+            }
-+            Err(e) => warn!("lumo-ext: menu build failed: {e}"),
-+        }
-+    }
-+
-+    // GTK menu interactions can leave focus outside the page. Return focus
-+    // to the calling webview after attaching or detaching the menu so its
-+    // bridge can receive subsequent Alt key events.
-+    if let Err(e) = window.set_focus() {
-+        warn!("lumo-ext: refocus after menu toggle failed: {e}");
 +    }
 +    Ok(())
 +}
 +
-+/// upstream's tray.rs attaches a minimal menubar on Linux at startup
-+/// (set_menu in tray::create). Hidden-by-default means removing it once.
-+/// Best done after tray::create in the setup sequence — call order matters:
-+/// this runs after the tray menu attach, detaching it.
-+pub fn hide_upstream_menubar(app_handle: &AppHandle) {
++/// In always-visible mode, attach the menubar to one specific window and
++/// mark it shown (no-op when already shown). Shared by app setup
++/// (ensure_always_visible) and the secondary-window spawn path.
++pub fn attach_menu_to_window(app_handle: &AppHandle, label: &str) {
 +    #[cfg(not(target_os = "macos"))]
-+    if let Some(window) = app_handle.get_webview_window(main_window::LABEL) {
-+        if let Err(e) = window.remove_menu() {
-+            warn!("lumo-ext: could not detach upstream menubar: {e}");
++    {
++        let state = app_handle.state::<MenuVisible>();
++        if state.is_shown(label) {
++            return;
++        }
++        let Some(window) = app_handle.get_webview_window(label) else {
++            return;
++        };
++        match build_ext_menu(app_handle) {
++            Ok(menu) => {
++                if let Err(e) = window.set_menu(menu) {
++                    warn!("lumo-ext: set_menu failed for {label}: {e}");
++                } else {
++                    state.set_shown(label, true);
++                }
++            }
++            Err(e) => warn!("lumo-ext: menu build failed for {label}: {e}"),
++        }
++    }
++    #[cfg(target_os = "macos")]
++    let _ = (app_handle, label); // macOS menu bar is native and permanent.
++}
++
++/// In always-visible mode, attach the full ext menubar to every supported
++/// window that does not already have one. Called once from app setup AFTER
++/// tray::create (call order matters: this replaces the upstream minimal
++/// menubar on the main window with the full menu). Secondary windows
++/// created later get the same treatment from their spawn path
++/// (secondary_window::spawn → attach_menu_to_window).
++pub fn ensure_always_visible(app_handle: &AppHandle) {
++    #[cfg(not(target_os = "macos"))]
++    {
++        let labels: Vec<String> = app_handle
++            .webview_windows()
++            .keys()
++            .cloned()
++            .collect();
++        for label in labels {
++            if crate::ext::secondary_window::is_supported_window(&label) {
++                attach_menu_to_window(app_handle, &label);
++            }
 +        }
 +    }
 +    #[cfg(target_os = "macos")]
