@@ -1,0 +1,111 @@
+# Changelog
+
+## [0.7.1] - 2026-11-23
+
+### Fixed
+
+- **Extended:** Keep the File, View, Window and Help menubar visible from startup in both primary and secondary windows. Bare Alt no longer detaches the menu, avoiding the recurring hide/show focus problem. (`0626e50`)
+
+### Changed
+
+- Refresh the vanilla package overview, installation and sandbox documentation, and correct the extended patch inventory to nine patches. (`66bd5d3`, `23d5600`)
+
+## [0.7.0] - 2026-11-22
+
+### Added
+
+- **Extended:** Add `Alt+R` to expand or collapse the current response's outer work-stream disclosure without toggling its nested Reasoning section. (`bbfbfc2`)
+- **Extended:** Add `Alt+M` to open or close the model chooser. (`bbfbfc2`)
+
+### Fixed
+
+- **Extended:** Prevent focus changes during an Alt shortcut from making its key release toggle the menubar unexpectedly. (`bbfbfc2`)
+
+## [0.6.0] - 2026-11-21
+
+### Added
+
+- **Extended:** Use `Ctrl+Enter` with composed text to stop a running response, wait for the send control to return, and submit the text as the next turn. While idle, the same shortcut submits normally. (`5d90569`)
+
+### Fixed
+
+- **Extended:** Correct composer and send/stop detection for the textarea-based interface, replacing the ineffective earlier stop heuristic. Avoid duplicate steering actions and leave text unsent if the stop-to-send transition times out. (`5d90569`)
+
+## [0.5.0] - 2026-11-21
+
+### Added
+
+- **Extended:** Add Window > New Window and `Ctrl+N` for secondary Lumo windows sharing the application's web session and desktop bridges. (`6ceaa76`)
+- **Extended:** Deliver the extended navigation, composer, appearance and menu shortcuts in secondary windows as well as the primary window. (`1f50c49`)
+
+### Fixed
+
+- **Extended:** Route reload, zoom, fullscreen, minimize and close menu actions to the focused window rather than always targeting the primary window. (`1f50c49`)
+
+### Limitations
+
+- Secondary windows hide on close rather than being destroyed. Settings, tray actions and sign-in/deep-link routing remain primary-window-oriented. (`6ceaa76`, `1f50c49`)
+
+## [0.4.1] - 2026-11-20
+
+### Fixed
+
+- **Extended:** Make `Alt+B` and `Alt+F` use the interface's own pane controls where available, preserving normal hide/restore behavior and avoiding left/right pane collisions. (`ae8dc85`, `3cf91ef`)
+- **Extended:** Remove unwanted horizontal composer overflow while preserving scrolling in code blocks elsewhere. (`ae8dc85`)
+- **Extended:** Improve Quick-Ask overlay behavior on Linux with a utility-window hint and squared search-window controls. (`50bf8ff`)
+
+### Changed
+
+- **Extended:** Hide the repeated chat disclaimer without hiding surrounding conversation content. (`ae8dc85`)
+
+### Limitations
+
+- Quick-Ask floating/always-on-top behavior on awesomeWM still requires a user-managed window rule; the utility-window hint alone is insufficient. (`50bf8ff`, `cbd85f7`)
+
+## [0.4.0] - 2026-11-19
+
+### Added
+
+- **Extended:** Allow explicit guest navigation with `LUMO_QA_GUEST=1` at the configured Lumo origin. Vanilla and launches without that opt-in retain their existing navigation behavior. (`f477d96`)
+
+### Fixed
+
+- **Extended:** Restore `Alt+B`, `Alt+F`, `Alt+N` and `Alt+G` for pane and chat actions, including while the composer has focus. Recognize the shifted comma key for `Ctrl+Shift+,` web settings. (`f477d96`)
+- **Extended:** Apply squared-corner and scrollbar styling to the Settings and Quick-Ask views using constructed stylesheets without relaxing the content security policy. (`f477d96`)
+- **Extended:** Distinguish bare Alt taps from shortcut chord releases so normal shortcuts do not also toggle the menubar. (`f477d96`)
+
+## [0.3.0] - 2026-11-18
+
+### Added
+
+- Use the GNOME 49 SDK as the runtime in both flavors, making runtime-provided Git and standard development tools available inside the sandbox. (`f15bcfe`, `c5f0404`)
+
+### Changed
+
+- Replace the Node 22 build extension and paths with Node 24. Node and Rust SDK extensions remain optional for application use rather than required installation dependencies. (`f15bcfe`, `c5f0404`)
+- Accept the larger SDK runtime in place of the smaller Platform runtime to provide the in-sandbox tools. (`f15bcfe`, `c5f0404`)
+
+## [0.2.0] - 2026-11-18
+
+### Added
+
+- Introduce a separately built **Extended** flavor with an ordered, Cargo-feature-gated patch series; vanilla excludes the extended feature code. (`8d93737`, `4d90719`)
+- **Extended:** Add the native File, View, Window and Help menu with reload, zoom, fullscreen and window controls. At this milestone the menu is hidden by default and revealed with Alt; version `0.7.1` replaces that behavior with an always-visible menu. (`8d93737`)
+- **Extended:** Add squared interface corners, compact transparent scrollbars, and initial navigation shortcuts for the sidebar, chats, incognito mode, web settings and fullscreen. (`8d93737`, `579be9d`, `e5042d9`)
+
+### Fixed
+
+- Supply the tray indicator dependency and explicitly select the production Lumo origin in the build. Keep updater configuration present while clearing its configured feed endpoints. (`2869d6c`)
+- **Extended:** Reapply interface styling after navigation, include pseudo-elements, and stop forcing horizontal scrollbars on empty composers. (`29f74e2`, `e5042d9`)
+- **Extended:** Declare the correct Flatpak branch and restore application metadata to the upstream `0.5.9` version instead of the temporary extended-specific suffix. (`1650219`)
+
+## [0.1.0] - 2026-11-17
+
+### Added
+
+- Add the initial Flatpak recipe for Proton Lumo Desktop `0.5.9`, pinned to its upstream source commit with checksummed Cargo and npm dependency sources for offline compilation. (`2a97d86`)
+- Include desktop and application metadata, icons, the `proton-lumo://` handler registration, and an initial patch removing the configured upstream update feed. (`2a97d86`)
+
+### Security
+
+- Define a sandbox without broad home-filesystem or host-command-spawning grants, retaining narrowly named desktop services and portal-oriented file access. (`2a97d86`)
