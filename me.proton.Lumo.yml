@@ -57,6 +57,8 @@ modules:
         commit: bd5e2c608bac61f215d4a2094e26ef88cb7bc1e0
       - type: patch
         path: disable-updater.patch
+      - type: patch
+        path: single-instance-dbus.patch
       - type: file
         path: me.proton.Lumo.desktop
       - type: file
