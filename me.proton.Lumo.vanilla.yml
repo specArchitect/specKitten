@@ -1,5 +1,5 @@
 id: me.proton.Lumo
-branch: master
+branch: main
 runtime: org.gnome.Sdk            # SDK runtime provides development tools in both flavors:
                                   # sandbox ships git/gcc/make/python3 natively; SDK declares the
                                   # [Extension org.freedesktop.Sdk.Extension] mount point (/usr/lib/sdk),

@@ -4,7 +4,9 @@
 
 ### Changed
 
-- **Breaking build workflow:** Both flavors now build from Git `master`, with extended as the default. Use `me.proton.Lumo.vanilla.yml` for vanilla instead of switching branches. Flatpak refs remain `extended` and `master`; app identity and existing data are unchanged.
+- **Breaking build workflow:** Both flavors build from Git `main`, with extended as the default. Use `me.proton.Lumo.vanilla.yml` for vanilla instead of switching branches. Flatpak refs are `extended` and `main`; app identity and existing data are unchanged.
+- **Vanilla channel change:** Existing vanilla installations on the previous channel do not switch automatically. Install the new vanilla bundle and launch with `flatpak run --branch=main me.proton.Lumo`; the previous channel has no compatibility alias.
+- Rebuilt bundles retain project version `0.8.0` and the same flavor filenames, with updated SHA-256 checksums.
 - Release bundle names now include upstream version, flavor and project version: `Lumo-<upstream-version>-<flavor>-<project-version>.flatpak`.
 - Preserve the existing extended menus, secondary windows, shortcuts, composer controls, appearance and guest opt-in. Vanilla still excludes the entire extended patch series.
 

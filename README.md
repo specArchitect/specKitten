@@ -104,16 +104,18 @@ manifest.
 flatpak-builder --user --force-clean build-dir me.proton.Lumo.yml
 ```
 
-Both recipes live on Git `master`; no checkout switch is needed. The default
+Both recipes live on Git `main`; no checkout switch is needed. The default
 `me.proton.Lumo.yml` builds extended on Flatpak ref `extended`. To build vanilla
-on Flatpak ref `master`, use `me.proton.Lumo.vanilla.yml` instead. Run builds
+on Flatpak ref `main`, use `me.proton.Lumo.vanilla.yml` instead. Run builds
 sequentially because they share `build-dir`. Vanilla does not apply any patch
 from `extended/` or enable the `extended` Cargo feature.
 
 Bundle filenames identify upstream version, flavor and the project version in
 `VERSION`: `Lumo-<upstream-version>-<flavor>-<project-version>.flatpak`.
 Vanilla installation uses the corresponding `vanilla` filename and
-`flatpak run --branch=master me.proton.Lumo`. Both flavors share the app identity
+`flatpak run --branch=main me.proton.Lumo`. Existing vanilla installations on the
+previous channel do not switch automatically: install the new vanilla bundle
+and select `--branch=main` when launching. Both flavors share the app identity
 and account data; they are not separate account profiles.
 
 All sources are vendored — no network is needed during compilation. The
