@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.3] - 2026-11-28
+
+### Fixed
+
+- **Extended:** Prepare secondary-window permissions and live registration before the hosted interface loads, and clean up failed creation attempts.
+- **Extended:** Destroy secondary windows when closed through the window manager or Window > Close, instead of leaving hidden webviews running. Primary-window close still hides Lumo to the tray.
+- **Extended:** Keep the disclaimer hidden when the interface updates an existing text node, without hiding surrounding chat content.
+
 ## [0.7.2] - 2026-11-28
 
 ### Fixed

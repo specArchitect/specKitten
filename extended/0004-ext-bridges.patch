@@ -433,10 +433,10 @@ index 0000000..bf9d1c6
 +})();
 diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
 new file mode 100644
-index 0000000..8879d86
+index 0000000..bf6dba0
 --- /dev/null
 +++ b/webview/bridges/ext-ui-css.ts
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,105 @@
 +/**
 + * Extended appearance stylesheet, applied on every page load.
 + * Bundled pages restrict inline styles through CSP. Prefer constructed
@@ -522,13 +522,16 @@ index 0000000..8879d86
 +    sweep(document.body);
 +    const obs = new MutationObserver((muts) => {
 +      for (const m of muts) {
++        if (m.type === 'characterData' && m.target.parentElement) {
++          sweep(m.target.parentElement);
++        }
 +        m.addedNodes.forEach((n) => {
 +          if (n.nodeType === 1) sweep(n as HTMLElement);
 +          else if (n.nodeType === 3 && n.parentElement) sweep(n.parentElement);
 +        });
 +      }
 +    });
-+    obs.observe(document.body, { childList: true, subtree: true });
++    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
 +    (document.body as any).__lumoExtDiscObs = true;
 +  }
 +

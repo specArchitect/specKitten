@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/secondary_window.rs b/src-tauri/src/ext/secondary_window.rs
 new file mode 100644
-index 0000000..04a4e3f
+index 0000000..bb671cc
 --- /dev/null
 +++ b/src-tauri/src/ext/secondary_window.rs
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,187 @@
 +//! Secondary Lumo windows, available only in the extended flavor.
 +//!
 +//! Navigate directly to LUMO_URL because bundled sign-in/resume routes
@@ -11,7 +11,7 @@ index 0000000..04a4e3f
 +//! session and upstream bridges. Desktop IPC accepts registered labels
 +//! through is_supported_window and a per-window remote capability.
 +//!
-+//! Hidden windows remain registered and retain their unique labels.
++//! Closed windows are destroyed and their labels are never reused.
 +//! Settings, tray Show, single-instance and deep-link routing still
 +//! target the primary window.
 +
@@ -37,14 +37,21 @@ index 0000000..04a4e3f
 +            .unwrap_or(false)
 +}
 +
-+fn track(label: &str) {
-+    if let Ok(mut slot) = SECONDARY_LABELS.lock() {
-+        slot.get_or_insert_with(HashSet::new).insert(label.to_owned());
++fn track(label: &str) -> Result<(), String> {
++    let mut slot = SECONDARY_LABELS.lock().map_err(|_| "secondary label lock poisoned")?;
++    slot.get_or_insert_with(HashSet::new).insert(label.to_owned());
++    Ok(())
++}
++
++fn untrack(label: &str) {
++    let mut slot = SECONDARY_LABELS.lock().unwrap_or_else(|error| error.into_inner());
++    if let Some(labels) = slot.as_mut() {
++        labels.remove(label);
 +    }
 +}
 +
-+/// Monotonic suffix; a hidden-but-live secondary still owns its label, so
-+/// numbering must never reuse one.
++/// Never reuse a label: the pinned Tauri API can add, but not revoke, a
++/// dynamic capability. A destroyed window's old grant must stay unreachable.
 +static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 +
 +/// Remote-origin capability for a secondary window, mirroring
@@ -88,7 +95,11 @@ index 0000000..04a4e3f
 +pub fn spawn(app_handle: &AppHandle) -> Result<String, String> {
 +    let _guard = SPAWN_LOCK.lock().map_err(|_| "spawn lock poisoned")?;
 +
-+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++    let n = NEXT.fetch_update(
++        std::sync::atomic::Ordering::SeqCst,
++        std::sync::atomic::Ordering::SeqCst,
++        |value| value.checked_add(1),
++    ).map_err(|_| "secondary window labels exhausted")?;
 +    let label = format!("lumo-secondary-{n}");
 +
 +    // Load the live web app: bundled sign-in/resume targets the primary.
@@ -142,26 +153,8 @@ index 0000000..04a4e3f
 +            move |url, _features| webview::handle_new_window(&app_handle, &url)
 +        });
 +
-+    let window = builder.build().map_err(|e| {
-+        warn!("lumo-ext: secondary window build failed: {e}");
-+        e.to_string()
-+    })?;
-+
-+    // Close semantics match the main window: hide, never destroy. The tray
-+    // owns app lifetime either way.
-+    let closable = window.clone();
-+    window.on_window_event(move |event| {
-+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-+            api.prevent_close();
-+            if let Err(e) = closable.hide() {
-+                warn!("lumo-ext: secondary hide failed: {e}");
-+            }
-+        }
-+    });
-+
-+    // IPC for the hosted web app in this window: runtime capability
-+    // registration (dynamic-acl, enabled via the `extended` feature), before
-+    // any page can raise a permission error.
++    // Both ACL and the supported label must exist before build can execute
++    // hosted initialization scripts. Registration errors create no window.
 +    app_handle
 +        .add_capability(secondary_capability(crate::LUMO_URL, &label)?)
 +        .map_err(|e| {
@@ -169,16 +162,32 @@ index 0000000..04a4e3f
 +            e.to_string()
 +        })?;
 +
-+    track(&label);
++    track(&label)?;
 +
-+    // always-visible mode: secondary windows get the full menubar at
-+    // spawn, exactly like the main window at setup (menu.rs).
-+    crate::ext::menu::attach_menu_to_window(app_handle, &label);
++    let result: Result<String, String> = (|| {
++        let window = builder.build().map_err(|e| e.to_string())?;
++        let destroyed_label = label.clone();
++        let handle = app_handle.clone();
++        window.on_window_event(move |event| {
++            if matches!(event, tauri::WindowEvent::Destroyed) {
++                untrack(&destroyed_label);
++                crate::ext::menu::forget_window(&handle, &destroyed_label);
++            }
++        });
 +
-+    if let Err(e) = window.set_focus() {
-+        warn!("lumo-ext: secondary focus failed: {e}");
++        // Do not intercept CloseRequested: default close destroys this window.
++        crate::ext::menu::attach_menu_to_window(app_handle, &label)?;
++        window.set_focus().map_err(|e| e.to_string())?;
++        Ok(label.clone())
++    })();
++    if let Err(error) = result {
++        untrack(&label);
++        crate::ext::menu::forget_window(app_handle, &label);
++        if let Some(window) = app_handle.get_window(&label) {
++            window.destroy().map_err(|cleanup| format!("{error}; secondary cleanup failed: {cleanup}"))?;
++        }
++        return Err(error);
 +    }
 +
 +    Ok(label)
 +}
-+

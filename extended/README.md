@@ -9,12 +9,12 @@ feature; vanilla builds do not enable it.
 |---|---|
 | `0001-cargo-feature-extended.patch` | Cargo feature gate and dynamic runtime capabilities |
 | `0002-ext-module.patch` | Extended Rust module declarations |
-| `0003-ext-menu.patch` | Native File, View, Window and Help menus and the Alt-key bridge |
+| `0003-ext-menu.patch` | Native menus, focused-window actions, close routing and the Alt-key bridge |
 | `0004-ext-bridges.patch` | Navigation and appearance bridges, plus composer controls |
 | `0005-build-entries.patch` | Webview bridge build entries |
 | `0006-ext-permissions.patch` | Extended command permissions and capabilities |
 | `0007-rust-integration.patch` | Application, window and Quick-Ask integration |
-| `0008-ext-secondary-window.patch` | Secondary windows sharing the application session and desktop bridges |
+| `0008-ext-secondary-window.patch` | Shared-session secondary windows, pre-load permissions and destruction cleanup |
 | `0009-ext-label-gates.patch` | Desktop IPC label gates for registered secondary windows |
 
 ## Behavior
@@ -32,8 +32,12 @@ feature; vanilla builds do not enable it.
 - LUMO_QA_GUEST=1 opts extended launches into guest navigation at the
   configured Lumo origin; ordinary and vanilla routing is unchanged.
 - Window > New Window (Ctrl+N) opens a shared-session secondary window.
-  Secondary windows hide on close; settings, tray Show and sign-in/deep-link
-  routing remain primary-window-oriented.
+  Closing a secondary through the window manager or Window > Close destroys
+  it and removes its live/menu registration. Closing the primary still hides
+  it to the tray; settings, tray Show and sign-in/deep-link routing remain
+  primary-window-oriented.
+- Secondary permissions and supported labels are registered before hosted
+  scripts load. Failed creation is cleaned up, and labels are never reused.
 - Secondary windows receive all four extended bridges and menu shortcuts;
   window-scoped actions target the focused window.
 - Quick-Ask uses a Linux utility-window hint and squared controls. A
@@ -45,4 +49,8 @@ feature; vanilla builds do not enable it.
 
 Reapply the complete series to the pinned upstream source, then check
 Rust with and without `--features extended`. Build the webview entries
-and exercise affected controls in each supported window.
+and exercise affected controls in each supported window. Check immediate
+desktop IPC, creation failure, both secondary close paths, repeated open/close,
+primary hide-to-tray, menus, shortcuts, composer steering and timeout, scoped
+disclaimer hiding, appearance and guest navigation with the opt-in enabled and
+disabled. Guest and representative DOM fixtures do not certify authentication.

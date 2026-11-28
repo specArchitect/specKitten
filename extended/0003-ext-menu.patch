@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
 new file mode 100644
-index 0000000..a28d0cd
+index 0000000..bd635ab
 --- /dev/null
 +++ b/src-tauri/src/ext/menu.rs
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,325 @@
 +//! Standard application menu for the extended flavor.
 +//!
 +//! Attach the full menu at startup and when secondary windows spawn.
@@ -17,14 +17,15 @@ index 0000000..a28d0cd
 +//! Logs, Help and New Window remain application-wide.
 +//!
 +//! Clear Data opens the primary Settings reset tab rather than duplicating
-+//! its dialog flow. Close hides the window; the tray owns application lifetime.
++//! its dialog flow. Close requests the window's normal close behavior: the
++//! primary hides to tray and secondaries are destroyed.
 +
 +use log::warn;
 +use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 +use tauri::{AppHandle, Manager, WebviewWindow};
 +
 +/// Labels of windows whose menubar is attached. Registered during setup;
-+/// the always-visible menu path only adds labels.
++/// removed when a secondary window is destroyed.
 +pub struct MenuVisible(pub std::sync::Mutex<std::collections::HashSet<String>>);
 +
 +impl MenuVisible {
@@ -57,7 +58,7 @@ index 0000000..a28d0cd
 +    // remaining effect is the reliability refocus (menu interactions park
 +    // focus inside the GTK menu shell — handing it back to the webview keeps
 +    // subsequent Alt taps reachable). Harmless when already shown.
-+    attach_menu_to_window(&app_handle, &label);
++    attach_menu_to_window(&app_handle, &label)?;
 +    if let Some(window) = app_handle.get_webview_window(&label) {
 +        if let Err(e) = window.set_focus() {
 +            warn!("lumo-ext: refocus after menu attach failed: {e}");
@@ -69,29 +70,30 @@ index 0000000..a28d0cd
 +/// In always-visible mode, attach the menubar to one specific window and
 +/// mark it shown (no-op when already shown). Shared by app setup
 +/// (ensure_always_visible) and the secondary-window spawn path.
-+pub fn attach_menu_to_window(app_handle: &AppHandle, label: &str) {
++pub fn attach_menu_to_window(app_handle: &AppHandle, label: &str) -> Result<(), String> {
 +    #[cfg(not(target_os = "macos"))]
 +    {
 +        let state = app_handle.state::<MenuVisible>();
 +        if state.is_shown(label) {
-+            return;
++            return Ok(());
 +        }
-+        let Some(window) = app_handle.get_webview_window(label) else {
-+            return;
-+        };
-+        match build_ext_menu(app_handle) {
-+            Ok(menu) => {
-+                if let Err(e) = window.set_menu(menu) {
-+                    warn!("lumo-ext: set_menu failed for {label}: {e}");
-+                } else {
-+                    state.set_shown(label, true);
-+                }
-+            }
-+            Err(e) => warn!("lumo-ext: menu build failed for {label}: {e}"),
-+        }
++        let window = app_handle
++            .get_webview_window(label)
++            .ok_or_else(|| format!("window {label} is no longer available"))?;
++        let menu = build_ext_menu(app_handle).map_err(|e| e.to_string())?;
++        window.set_menu(menu).map_err(|e| e.to_string())?;
++        state.set_shown(label, true);
 +    }
 +    #[cfg(target_os = "macos")]
 +    let _ = (app_handle, label); // macOS menu bar is native and permanent.
++    Ok(())
++}
++
++/// Forget a destroyed or failed secondary without affecting other menus.
++pub fn forget_window(app_handle: &AppHandle, label: &str) {
++    if let Some(state) = app_handle.try_state::<MenuVisible>() {
++        state.0.lock().unwrap_or_else(|error| error.into_inner()).remove(label);
++    }
 +}
 +
 +/// In always-visible mode, attach the full ext menubar to every supported
@@ -110,7 +112,9 @@ index 0000000..a28d0cd
 +            .collect();
 +        for label in labels {
 +            if crate::ext::secondary_window::is_supported_window(&label) {
-+                attach_menu_to_window(app_handle, &label);
++                if let Err(e) = attach_menu_to_window(app_handle, &label) {
++                    warn!("lumo-ext: menu attach failed for {label}: {e}");
++                }
 +            }
 +        }
 +    }
@@ -205,6 +209,9 @@ index 0000000..a28d0cd
 +/// OS focus first, making this the correct target in practice.
 +fn focused_webview_window(app: &AppHandle) -> Option<WebviewWindow<tauri::Wry>> {
 +    let window = app.get_focused_window()?;
++    if !crate::ext::secondary_window::is_supported_window(window.label()) {
++        return None;
++    }
 +    app.get_webview_window(window.label())
 +}
 +
@@ -246,11 +253,9 @@ index 0000000..a28d0cd
 +            }
 +        }
 +        "ext-close" => {
-+            // Mirror upstream close semantics: hide to tray, never destroy.
-+            // (main_window::hide is private; replicate its 4-line body.)
 +            if let Some(window) = &target {
-+                if let Err(e) = window.hide() {
-+                    warn!("lumo-ext: hide failed: {e}");
++                if let Err(e) = window.close() {
++                    warn!("lumo-ext: close failed: {e}");
 +                }
 +            }
 +        }
@@ -324,7 +329,6 @@ index 0000000..a28d0cd
 +        None => warn!("lumo-ext: log directory not found"),
 +    }
 +}
-+
 diff --git a/webview/bridges/ext-menu.ts b/webview/bridges/ext-menu.ts
 new file mode 100644
 index 0000000..d68cc23
