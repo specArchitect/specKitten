@@ -4,25 +4,25 @@
 
 ### Changed
 
-- **Breaking build workflow:** Both flavors build from Git `main`, with extended as the default. Use `me.proton.Lumo.vanilla.yml` for vanilla instead of switching branches. Flatpak refs are `extended` and `main`; app identity and existing data are unchanged.
-- **Vanilla channel change:** Existing vanilla installations on the previous channel do not switch automatically. Install the new vanilla bundle and launch with `flatpak run --branch=main me.proton.Lumo`; the previous channel has no compatibility alias.
-- Rebuilt bundles retain project version `0.8.0` and the same flavor filenames, with updated SHA-256 checksums.
-- Release bundle names now include upstream version, flavor and project version: `Lumo-<upstream-version>-<flavor>-<project-version>.flatpak`.
-- Preserve the existing extended menus, secondary windows, shortcuts, composer controls, appearance and guest opt-in. Vanilla still excludes the entire extended patch series.
+- **Breaking build workflow:** Both flavors build from Git `main`, with extended as the default. Use `me.proton.Lumo.vanilla.yml` for vanilla instead of switching branches. Flatpak refs are `extended` and `main`; app identity and existing data are unchanged. (`139a8a7`, `ae5d23b`)
+- **Vanilla channel change:** Existing vanilla installations on the previous channel do not switch automatically. Install the new vanilla bundle and launch with `flatpak run --branch=main me.proton.Lumo`; the previous channel has no compatibility alias. (`ae5d23b`)
+- Rebuilt bundles retain project version `0.8.0` and the same flavor filenames, with updated SHA-256 checksums. (`ae5d23b`)
+- Release bundle names now include upstream version, flavor and project version: `Lumo-<upstream-version>-<flavor>-<project-version>.flatpak`. (`139a8a7`)
+- Preserve the existing extended menus, secondary windows, shortcuts, composer controls, appearance and guest opt-in. Vanilla still excludes the entire extended patch series. (`139a8a7`)
 
 ## [0.7.3] - 2026-11-28
 
 ### Fixed
 
-- **Extended:** Prepare secondary-window permissions and live registration before the hosted interface loads, and clean up failed creation attempts.
-- **Extended:** Destroy secondary windows when closed through the window manager or Window > Close, instead of leaving hidden webviews running. Primary-window close still hides Lumo to the tray.
-- **Extended:** Keep the disclaimer hidden when the interface updates an existing text node, without hiding surrounding chat content.
+- **Extended:** Prepare secondary-window permissions and live registration before the hosted interface loads, and clean up failed creation attempts. (`fd80d79`)
+- **Extended:** Destroy secondary windows when closed through the window manager or Window > Close, instead of leaving hidden webviews running. Primary-window close still hides Lumo to the tray. (`fd80d79`)
+- **Extended:** Keep the disclaimer hidden when the interface updates an existing text node, without hiding surrounding chat content. (`fd80d79`)
 
 ## [0.7.2] - 2026-11-28
 
 ### Fixed
 
-- Use the Flatpak application's permitted D-Bus namespace for single-instance coordination in both flavors, preserving second-launch and `proton-lumo://` argument forwarding without broadening sandbox permissions or changing the upstream application identity.
+- Use the Flatpak application's permitted D-Bus namespace for single-instance coordination in both flavors, preserving second-launch and `proton-lumo://` argument forwarding without broadening sandbox permissions or changing the upstream application identity. (`3c52b08`, `e4bd78b`)
 
 ## [0.7.1] - 2026-11-23
 
