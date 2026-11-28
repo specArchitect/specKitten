@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.2] - 2026-11-28
+
+### Fixed
+
+- Use the Flatpak application's permitted D-Bus namespace for single-instance coordination in both flavors, preserving second-launch and `proton-lumo://` argument forwarding without broadening sandbox permissions or changing the upstream application identity.
+
 ## [0.7.1] - 2026-11-23
 
 ### Fixed

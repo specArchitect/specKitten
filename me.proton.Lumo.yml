@@ -59,6 +59,8 @@ modules:
       - type: patch
         path: disable-updater.patch
       - type: patch
+        path: single-instance-dbus.patch
+      - type: patch
         path: extended/0001-cargo-feature-extended.patch
       - type: patch
         path: extended/0002-ext-module.patch

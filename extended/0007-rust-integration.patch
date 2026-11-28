@@ -1,5 +1,5 @@
 diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
-index 7548503..c00d209 100644
+index a37d9ed..bf32f64 100644
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
 @@ -10,6 +10,8 @@ use crate::{
@@ -20,7 +20,7 @@ index 7548503..c00d209 100644
              ];
              commands(invoke)
          })
-@@ -235,6 +239,13 @@ pub fn run() {
+@@ -240,6 +244,13 @@ pub fn run() {
                  app.handle().global_shortcut().register(shortcut)?;
              }
              tray::create(app.handle())?;
