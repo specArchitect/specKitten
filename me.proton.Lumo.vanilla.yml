@@ -1,0 +1,70 @@
+id: me.proton.Lumo
+branch: master
+runtime: org.gnome.Sdk            # SDK runtime provides development tools in both flavors:
+                                  # sandbox ships git/gcc/make/python3 natively; SDK declares the
+                                  # [Extension org.freedesktop.Sdk.Extension] mount point (/usr/lib/sdk),
+                                  # so node24/rust-stable mount at runtime via FLATPAK_ENABLE_SDK_EXT.
+                                  # Precedent: org.gnome.Builder (runtime org.gnome.Sdk).
+runtime-version: "49"         # GNOME 49 SDK ships webkit2gtk-4.1 (2.54.1) — freedesktop has none
+sdk: org.gnome.Sdk
+sdk-extensions:               # fd extensions are compatible with GNOME SDK
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node24
+command: lumo-desktop
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.secrets
+
+# Source-build of Proton's published Tauri app.
+# Crates and npm packages use checksummed generated source lists.
+# Compilation runs without network access.
+
+modules:
+  - shared-modules/libappindicator/libappindicator-gtk3-12.10.json  # tray: libayatana-appindicator3 (dlopened by libappindicator-sys)
+  - name: lumo-desktop
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node24/bin
+      env:
+        CARGO_HOME: /run/build/lumo-desktop/cargo
+        LUMO_URL: https://lumo.proton.me
+        npm_config_cache: /run/build/lumo-desktop/flatpak-node/npm-cache
+        npm_config_offline: "true"
+        npm_config_progress: "false"
+        npm_config_update_notifier: "false"
+    build-commands:
+      - npm ci --offline --ignore-scripts
+      - npm rebuild esbuild
+      - node scripts/build-webview.mjs
+      - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
+      - install -Dm755 src-tauri/target/release/lumo-desktop -t "${FLATPAK_DEST}/bin/"
+      - install -Dm644 me.proton.Lumo.desktop -t "${FLATPAK_DEST}/share/applications/"
+      - install -Dm644 me.proton.Lumo.metainfo.xml -t "${FLATPAK_DEST}/share/metainfo/"
+      - install -Dm644 LICENSE -t "${FLATPAK_DEST}/share/licenses/me.proton.Lumo/"
+      - install -Dm644 src-tauri/icons/32x32.png "${FLATPAK_DEST}/share/icons/hicolor/32x32/apps/me.proton.Lumo.png"
+      - install -Dm644 src-tauri/icons/64x64.png "${FLATPAK_DEST}/share/icons/hicolor/64x64/apps/me.proton.Lumo.png"
+      - install -Dm644 src-tauri/icons/128x128.png "${FLATPAK_DEST}/share/icons/hicolor/128x128/apps/me.proton.Lumo.png"
+      - install -Dm644 src-tauri/icons/128x128@2x.png "${FLATPAK_DEST}/share/icons/hicolor/256x256/apps/me.proton.Lumo.png"
+    sources:
+      - type: git
+        url: https://github.com/ProtonLumo/lumo-desktop.git
+        commit: bd5e2c608bac61f215d4a2094e26ef88cb7bc1e0
+      - type: patch
+        path: disable-updater.patch
+      - type: patch
+        path: single-instance-dbus.patch
+      - type: file
+        path: me.proton.Lumo.desktop
+      - type: file
+        path: me.proton.Lumo.metainfo.xml
+      - type: dir
+        path: shared-modules
+      - generated-cargo-sources.json
+      - generated-npm-sources.json

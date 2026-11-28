@@ -3,7 +3,9 @@
 Patches for `ProtonLumo/lumo-desktop` (GPL-3.0), targeting the upstream
 commit pinned in `me.proton.Lumo.yml`. Apply in numeric order with
 `patch -p1`. Extended functionality is gated by the `extended` Cargo
-feature; vanilla builds do not enable it.
+feature. Both recipes live on Git `master`: `me.proton.Lumo.yml` selects this
+series and feature by default, while `me.proton.Lumo.vanilla.yml` skips both.
+Their Flatpak refs remain `extended` and `master`, respectively.
 
 | Patch | Content |
 |---|---|
@@ -48,7 +50,9 @@ feature; vanilla builds do not enable it.
 ## Checking the series
 
 Reapply the complete series to the pinned upstream source, then check
-Rust with and without `--features extended`. Build the webview entries
+Rust with `--features extended`. Reconstruct vanilla independently using its
+own manifest; disabling the feature on an extended-patched tree is not vanilla
+because bridges, capabilities and styling also come from this series. Build the webview entries
 and exercise affected controls in each supported window. Check immediate
 desktop IPC, creation failure, both secondary close paths, repeated open/close,
 primary hide-to-tray, menus, shortcuts, composer steering and timeout, scoped

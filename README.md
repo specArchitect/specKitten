@@ -73,8 +73,8 @@ Install from a release bundle (runtime and dependencies resolve automatically;
 ensure the `flathub` remote is configured):
 
 ```bash
-flatpak install --user Lumo-<version>-stable.flatpak
-flatpak run me.proton.Lumo
+flatpak install --user Lumo-<upstream-version>-extended-<project-version>.flatpak
+flatpak run --branch=extended me.proton.Lumo
 ```
 
 ## Sandbox & runtime defaults
@@ -103,6 +103,18 @@ manifest.
 ```bash
 flatpak-builder --user --force-clean build-dir me.proton.Lumo.yml
 ```
+
+Both recipes live on Git `master`; no checkout switch is needed. The default
+`me.proton.Lumo.yml` builds extended on Flatpak ref `extended`. To build vanilla
+on Flatpak ref `master`, use `me.proton.Lumo.vanilla.yml` instead. Run builds
+sequentially because they share `build-dir`. Vanilla does not apply any patch
+from `extended/` or enable the `extended` Cargo feature.
+
+Bundle filenames identify upstream version, flavor and the project version in
+`VERSION`: `Lumo-<upstream-version>-<flavor>-<project-version>.flatpak`.
+Vanilla installation uses the corresponding `vanilla` filename and
+`flatpak run --branch=master me.proton.Lumo`. Both flavors share the app identity
+and account data; they are not separate account profiles.
 
 All sources are vendored — no network is needed during compilation. The
 manifest pins upstream by commit SHA. Both flavors use the same GNOME SDK

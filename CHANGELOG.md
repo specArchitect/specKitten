@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0] - 2026-11-28
+
+### Changed
+
+- **Breaking build workflow:** Both flavors now build from Git `master`, with extended as the default. Use `me.proton.Lumo.vanilla.yml` for vanilla instead of switching branches. Flatpak refs remain `extended` and `master`; app identity and existing data are unchanged.
+- Release bundle names now include upstream version, flavor and project version: `Lumo-<upstream-version>-<flavor>-<project-version>.flatpak`.
+- Preserve the existing extended menus, secondary windows, shortcuts, composer controls, appearance and guest opt-in. Vanilla still excludes the entire extended patch series.
+
 ## [0.7.3] - 2026-11-28
 
 ### Fixed
