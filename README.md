@@ -1,6 +1,6 @@
 <div align="center">
 
-# Lumo Desktop — Flatpak Edition
+# Lumo Desktop — Extended Edition
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
@@ -9,21 +9,24 @@
 
 </div>
 
-An unofficial, source-built Flatpak of
-[Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop).
-Not yet available on Flathub.
-
 ---
 
-## Why this package
+## Why this edition
 
-More room for your chats, fewer trips to the mouse, and a sandbox that keeps
-your home folder private unless you choose to share files. No bundled Chromium,
-no separate self-updater—just Lumo with a few desktop comforts.
+Lumo with a desktop toolbox, not free rein over your computer. Built-in
+development tools stay inside a Flatpak sandbox; Extended adds extra windows,
+shortcuts and a cleaner look.
 
 ## Features
 
 Both flavors include a tray icon, desktop notifications and Quick Ask.
+They also share two key additions:
+
+| Shared feature | What you get |
+|---|---|
+| Security hardening | Sandbox isolation without broad home-folder access or host-command spawning. Share files through desktop pickers; the upstream self-updater is disabled. |
+| A desktop toolbox, included | Git, GCC, Make and Python 3 available out of the box inside the sandbox, with optional SDK extensions for Node 24 and Rust. |
+
 Choose **Extended** (the default) for the extras below, or **Vanilla** for
 Proton's original interface with the same Flatpak sandbox.
 
@@ -38,8 +41,8 @@ Proton's original interface with the same Flatpak sandbox.
 
 ## Installation
 
-Set up [Flatpak and Flathub](https://flathub.org/setup) first. Already have a
-bundle? Open a terminal in its folder and install it (current version shown):
+Set up [Flatpak and Flathub](https://flathub.org/setup), then open a terminal in
+the bundle's folder:
 
 ```bash
 flatpak install --user ./Lumo-0.5.9-extended-0.8.0.flatpak
@@ -69,23 +72,30 @@ they share `build-dir`.
 The first build downloads the SDK, Rust/Node build tools and pinned sources.
 Compilation runs offline; you do not need to set up Rust or Node on your system.
 
-## Sandbox & runtime
+## Sandbox & development tools
 
 Both flavors use the same defaults:
 
 | Area | What to expect |
 |---|---|
 | Your files | No blanket access to your home folder. Share files through the desktop file picker. |
-| Desktop integration | Internet access for Lumo, notifications, tray and system keyring access, plus graphics and audio for voice input. |
-| Display | Wayland, with X11 fallback. |
-| Runtime | GNOME 49 SDK, which supplies WebKit and includes development tools. It is larger than a typical app runtime; extra Rust/Node extensions are not needed to run Lumo. |
-| Updates | The upstream self-updater is disabled. Install a newer Flatpak bundle to update. |
+| Your system | Shell commands and development tools run inside the sandbox, without permission to launch commands on the host. |
+| Desktop integration | Internet, notifications, tray and system keyring access; Wayland with X11 fallback, graphics acceleration and audio for voice input. |
+
+**Why include the SDK?** A desktop assistant should have a basic toolbox at hand.
+We deliberately use the **GNOME 49 SDK as the app's runtime**, so Git, GCC, Make
+and Python 3 are available during use—not just while building. WebKit and the
+development tools make this a larger runtime than a typical Flatpak app.
+
+**Add more tools:** install optional SDK extensions for Node 24 or Rust, then
+enable them with `FLATPAK_ENABLE_SDK_EXT`.
+
+The app does not update itself; install a newer Flatpak bundle to update.
 
 For the exact permissions, see the [Extended](me.proton.Lumo.yml) and
 [Vanilla](me.proton.Lumo.vanilla.yml) recipes.
 
-## License & provenance
+## License
 
 Based on [Proton's Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop),
 licensed GPL-3.0-only. “Lumo” and “Proton” are trademarks of Proton AG.
-This independent project is not affiliated with or endorsed by Proton AG.
