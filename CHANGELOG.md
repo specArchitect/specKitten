@@ -2,13 +2,16 @@
 
 ## [0.9.0] - 2026-11-29
 
+### Added
+
+- **Extended:** Coalesce overlapping connector refreshes in hosted views and Desktop Settings, preserving later changes, recovery and signed-out gating without publishing stale snapshots.
+- **Extended:** Avoid repeatedly cloning MCP tool catalogs while building manifests with saved approvals, retaining metadata-change approval expiry and live authorization checks.
+
 ### Fixed
 
 - **Extended:** Keep pending Ctrl+Enter steering tied to its original conversation, account, composer and draft. Cancel changed or expired attempts without sending the current draft.
 - **Extended:** Inspect only changed disclaimer text and newly inserted content during interface updates, avoiding repeated scans of unchanged text while preserving disclaimer hiding.
 - **Extended:** Reuse one origin-scoped secondary-window permission grant instead of accumulating grants as windows open and close.
-- **Extended:** Coalesce overlapping connector refreshes in hosted views and Desktop Settings, preserving later changes, recovery and signed-out gating without publishing stale snapshots.
-- **Extended:** Avoid repeatedly cloning MCP tool catalogs while building manifests with saved approvals, retaining metadata-change approval expiry and live authorization checks.
 
 ## [0.8.0] - 2026-11-28
 
