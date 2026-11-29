@@ -45,7 +45,7 @@ Set up [Flatpak and Flathub](https://flathub.org/setup), then open a terminal in
 the bundle's folder:
 
 ```bash
-flatpak install --user ./Lumo-0.5.9-extended-0.8.0.flatpak
+flatpak install --user ./Lumo-0.5.9-extended-0.9.0.flatpak
 flatpak run --branch=extended me.proton.Lumo
 ```
 

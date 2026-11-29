@@ -18,6 +18,7 @@ Their Flatpak refs are `extended` and `main`, respectively.
 | `0007-rust-integration.patch` | Application, window and Quick-Ask integration |
 | `0008-ext-secondary-window.patch` | Shared-session secondary windows, pre-load permissions and destruction cleanup |
 | `0009-ext-label-gates.patch` | Desktop IPC label gates for registered secondary windows |
+| `0010-connector-refresh.patch` | Coalesced bridge and Settings refreshes, with native tool-catalog reuse |
 
 ## Behavior
 
@@ -28,7 +29,9 @@ Their Flatpak refs are `extended` and `main`, respectively.
 - Alt+R toggles the latest outer work-stream disclosure; Alt+M opens
   or closes the model chooser.
 - Ctrl+Enter with text stops an active response, waits for the send
-  control, and submits the composed text. While idle it submits normally.
+  control, and submits the composed text. Pending steering cancels when its
+  conversation, account, composer or draft changes, or after four seconds.
+  While idle it submits normally.
 - Extended appearance rules square corners and adjust scrollbars.
 - The repeated chat disclaimer is hidden by matching its text.
 - LUMO_QA_GUEST=1 opts extended launches into guest navigation at the
@@ -39,13 +42,16 @@ Their Flatpak refs are `extended` and `main`, respectively.
   it to the tray; settings, tray Show and sign-in/deep-link routing remain
   primary-window-oriented.
 - Secondary permissions and supported labels are registered before hosted
-  scripts load. Failed creation is cleaned up, and labels are never reused.
+  scripts load. One origin-scoped grant is reused throughout the application
+  instance. Failed creation is cleaned up, and labels are never reused.
 - Secondary windows receive all four extended bridges and menu shortcuts;
   window-scoped actions target the focused window.
 - Quick-Ask uses a Linux utility-window hint and squared controls. A
   tiling window manager may still require a user-managed floating rule.
-- Authenticated external Proton windows are not included. No additional
-  performance changes are included.
+- Connector refreshes retain changes received during an active refresh and
+  publish coherent results independently in each view. Native manifests reuse
+  their tool catalog without weakening approval checks.
+- Authenticated external Proton windows are not included.
 
 ## Checking the series
 

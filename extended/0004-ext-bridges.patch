@@ -1,9 +1,9 @@
 diff --git a/webview/bridges/ext-composer.ts b/webview/bridges/ext-composer.ts
 new file mode 100644
-index 0000000..0631596
+index 0000000..04d1b6e
 --- /dev/null
 +++ b/webview/bridges/ext-composer.ts
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,211 @@
 +/**
 + * Extended composer controls, initialized on every page load.
 + * Ctrl+Enter with text stops an active response, waits for the send control,
@@ -52,8 +52,7 @@ index 0000000..0631596
 +      return firstMatch(SELECTORS.composer);
 +    }
 +
-+    function primaryAction(): HTMLElement | null {
-+      const sect = composerSection();
++    function primaryAction(sect: HTMLElement | null = composerSection()): HTMLElement | null {
 +      if (!sect) return null;
 +      const btns = Array.from(
 +        sect.querySelectorAll<HTMLElement>('button.button-for-icon')
@@ -66,8 +65,7 @@ index 0000000..0631596
 +      return null;
 +    }
 +
-+    function labeledStop(): HTMLElement | null {
-+      const sect = composerSection();
++    function labeledStop(sect: HTMLElement | null = composerSection()): HTMLElement | null {
 +      if (!sect) return null;
 +      for (const b of Array.from(sect.querySelectorAll<HTMLButtonElement>('button'))) {
 +        const al = (b.getAttribute('aria-label') ?? '').toLowerCase();
@@ -99,16 +97,25 @@ index 0000000..0631596
 +        (btn as HTMLButtonElement).disabled === true;
 +    }
 +
-+    function agentRunning(): boolean {
++    function agentRunning(sect: HTMLElement): boolean {
 +      // A present primary control without the send glyph represents
 +      // an active response; a missing control is treated as idle.
-+      const btn = primaryAction();
++      const btn = primaryAction(sect);
 +      if (!btn) return false;
 +      return !isSendGlyph(btn) || busy(btn);
 +    }
 +
 +    function clickEl(btn: HTMLElement) {
 +      btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
++    }
++
++    function accountIdentity(): string | null | undefined {
++      try {
++        // A resolved null is a valid guest context; missing identity is not.
++        return window.__lumoAccountIdentity?.resolve?.().userId;
++      } catch {
++        return undefined;
++      }
 +    }
 +
 +    window.addEventListener(
@@ -126,32 +133,45 @@ index 0000000..0631596
 +        e.stopPropagation();
 +        if ((window as unknown as Record<string, unknown>).__lumoSteerBusy) return;
 +        (window as unknown as Record<string, unknown>).__lumoSteerBusy = true;
++        let timer: number | undefined;
 +        const release = () => {
++          if (timer !== undefined) window.clearInterval(timer);
++          pm.removeEventListener('input', release);
 +          (window as unknown as Record<string, unknown>).__lumoSteerBusy = false;
 +        };
-+        if (!agentRunning()) {
++        if (!agentRunning(sect)) {
 +          // Idle: plain submit (same effect as Enter).
-+          const btn = primaryAction();
++          const btn = primaryAction(sect);
 +          release();
 +          if (btn) clickEl(btn);
 +          return;
 +        }
 +        // Stop, wait for the send control, then submit. Textarea composers
 +        // are not contenteditable, so that property cannot gate this transition.
-+        const stop = primaryAction();
-+        if (stop) clickEl(stop);
-+        const started = performance.now();
-+        const timer = window.setInterval(() => {
-+          const btn2 = primaryAction();
-+          if (btn2 && isSendGlyph(btn2) && !busy(btn2) && !labeledStop()) {
-+            window.clearInterval(timer);
++        const route = window.location.href;
++        const account = accountIdentity();
++        const draft = composerText(pm);
++        const deadline = performance.now() + STEER_TIMEOUT_MS;
++        pm.addEventListener('input', release);
++        timer = window.setInterval(() => {
++          // Expiry wins over readiness, including a late/throttled callback.
++          // Never borrow another composer's control or restore an edited draft.
++          if (performance.now() >= deadline ||
++              !pm.isConnected || !sect.isConnected ||
++              window.location.href !== route || account === undefined ||
++              accountIdentity() !== account || composer() !== pm ||
++              pm.closest('section') !== sect || composerText(pm) !== draft) {
 +            release();
-+            clickEl(btn2);                   // resubmit — text still in composer
-+          } else if (performance.now() - started > STEER_TIMEOUT_MS) {
-+            window.clearInterval(timer);
-+            release();                        // bail: text stays, nothing sent
++            return;
++          }
++          const btn2 = primaryAction(sect);
++          if (btn2 && isSendGlyph(btn2) && !busy(btn2) && !labeledStop(sect)) {
++            release();
++            clickEl(btn2);
 +          }
 +        }, 100);
++        const stop = primaryAction(sect);
++        if (stop) clickEl(stop);
 +      },
 +      true
 +    );
@@ -433,10 +453,10 @@ index 0000000..bf9d1c6
 +})();
 diff --git a/webview/bridges/ext-ui-css.ts b/webview/bridges/ext-ui-css.ts
 new file mode 100644
-index 0000000..bf6dba0
+index 0000000..ac3364f
 --- /dev/null
 +++ b/webview/bridges/ext-ui-css.ts
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,122 @@
 +/**
 + * Extended appearance stylesheet, applied on every page load.
 + * Bundled pages restrict inline styles through CSP. Prefer constructed
@@ -497,22 +517,26 @@ index 0000000..bf6dba0
 +  const DISCLAIMER_RE =
 +    /^lumo can make mistakes\.?(\s+please double-check responses\.?)?\s*$/i;
 +
++  function inspectText(node: Node) {
++    const text = node.nodeValue?.trim() ?? '';
++    if (text && DISCLAIMER_RE.test(text)) {
++      // Hide the smallest enclosing block-ish element (span/strong/p/div).
++      let target: HTMLElement | null = node.parentElement;
++      while (target && ['SPAN', 'STRONG', 'EM', 'B', 'I'].includes(target.tagName)) {
++        target = target.parentElement;
++      }
++      if (target && !target.classList.contains('ext-hide-disclaimer')) {
++        target.classList.add('ext-hide-disclaimer');
++        target.style.setProperty('display', 'none', 'important');
++      }
++    }
++  }
++
 +  function sweep(root: ParentNode) {
 +    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 +    let node = walker.nextNode();
 +    while (node) {
-+      const text = node.nodeValue?.trim() ?? '';
-+      if (text && DISCLAIMER_RE.test(text)) {
-+        // Hide the smallest enclosing block-ish element (span/strong/p/div).
-+        let target: HTMLElement | null = node.parentElement;
-+        while (target && ['SPAN', 'STRONG', 'EM', 'B', 'I'].includes(target.tagName)) {
-+          target = target.parentElement;
-+        }
-+        if (target && !target.classList.contains('ext-hide-disclaimer')) {
-+          target.classList.add('ext-hide-disclaimer');
-+          target.style.setProperty('display', 'none', 'important');
-+        }
-+      }
++      inspectText(node);
 +      node = walker.nextNode();
 +    }
 +  }
@@ -521,14 +545,27 @@ index 0000000..bf6dba0
 +    if (!document.body || (document.body as any).__lumoExtDiscObs) return;
 +    sweep(document.body);
 +    const obs = new MutationObserver((muts) => {
++      const roots = new Set<Node>();
++      const texts = new Set<Node>();
 +      for (const m of muts) {
-+        if (m.type === 'characterData' && m.target.parentElement) {
-+          sweep(m.target.parentElement);
-+        }
++        if (m.type === 'characterData' && m.target.nodeType === 3) texts.add(m.target);
 +        m.addedNodes.forEach((n) => {
-+          if (n.nodeType === 1) sweep(n as HTMLElement);
-+          else if (n.nodeType === 3 && n.parentElement) sweep(n.parentElement);
++          if (n.nodeType === 1) roots.add(n);
++          else if (n.nodeType === 3) texts.add(n);
 +        });
++      }
++      // Keep only outer inserted roots, regardless of mutation-record order.
++      const covered = (node: Node) => {
++        for (let parent = node.parentElement; parent; parent = parent.parentElement) {
++          if (roots.has(parent)) return true;
++        }
++        return false;
++      };
++      for (const root of roots) {
++        if (!covered(root)) sweep(root as HTMLElement);
++      }
++      for (const text of texts) {
++        if (!covered(text)) inspectText(text);
 +      }
 +    });
 +    obs.observe(document.body, { childList: true, subtree: true, characterData: true });

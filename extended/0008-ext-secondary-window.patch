@@ -1,15 +1,15 @@
 diff --git a/src-tauri/src/ext/secondary_window.rs b/src-tauri/src/ext/secondary_window.rs
 new file mode 100644
-index 0000000..bb671cc
+index 0000000..3112be2
 --- /dev/null
 +++ b/src-tauri/src/ext/secondary_window.rs
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,192 @@
 +//! Secondary Lumo windows, available only in the extended flavor.
 +//!
 +//! Navigate directly to LUMO_URL because bundled sign-in/resume routes
 +//! target the primary window. Windows share the process WebKitGTK
 +//! session and upstream bridges. Desktop IPC accepts registered labels
-+//! through is_supported_window and a per-window remote capability.
++//! through is_supported_window and a namespace-scoped remote capability.
 +//!
 +//! Closed windows are destroyed and their labels are never reused.
 +//! Settings, tray Show, single-instance and deep-link routing still
@@ -50,19 +50,18 @@ index 0000000..bb671cc
 +    }
 +}
 +
-+/// Never reuse a label: the pinned Tauri API can add, but not revoke, a
-+/// dynamic capability. A destroyed window's old grant must stay unreachable.
++/// Never reuse a label: a destroyed window must not regain live IPC authority.
 +static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 +
-+/// Remote-origin capability for a secondary window, mirroring
-+/// `main_window::web_app_capability` but targeting one secondary label.
++/// Remote-origin capability for secondary windows, mirroring
++/// `main_window::web_app_capability` but targeting the native-owned namespace.
 +///
 +/// Bundled pages are covered by the static `default` capability (its
 +/// `windows: ["*"]` includes every label); only the hosted web app at
-+/// LUMO_URL's origin needs a per-window grant. Registration happens at
++/// LUMO_URL's origin needs the secondary namespace grant. Registration happens at
 +/// runtime (`add_capability`, gated on tauri's dynamic-acl, which the
 +/// `extended` feature enables).
-+fn secondary_capability(lumo_url: &str, label: &str) -> Result<String, String> {
++fn secondary_capability(lumo_url: &str) -> Result<String, String> {
 +    use tauri::utils::acl::capability::{Capability, CapabilityRemote};
 +
 +    let origin = url::Url::parse(lumo_url)
@@ -75,13 +74,13 @@ index 0000000..bb671cc
 +        "../../capabilities/default.json"
 +    ))
 +    .map_err(|e| format!("bundled capability is invalid: {e}"))?;
-+    capability.identifier = format!("web-app-secondary-{label}");
-+    capability.description = "The hosted Lumo web app in a secondary window.".into();
++    capability.identifier = "web-app-secondary".into();
++    capability.description = "The hosted Lumo web app in secondary windows.".into();
 +    capability.local = false;
 +    capability.remote = Some(CapabilityRemote {
 +        urls: vec![origin.ascii_serialization()],
 +    });
-+    capability.windows = vec![label.into()];
++    capability.windows = vec!["lumo-secondary-*".into()];
 +    capability.webviews = vec![];
 +    serde_json::to_string(&capability).map_err(|e| e.to_string())
 +}
@@ -89,6 +88,9 @@ index 0000000..bb671cc
 +/// Serialize window creation: menu events arrive on the main thread, but a
 +/// Ctrl+N double-fire (accelerator + click) must not race two builds.
 +static SPAWN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
++
++/// Present only after this application's namespace capability is registered.
++struct SecondaryCapabilityReady;
 +
 +/// Build, register and show one secondary window. Returns its label for
 +/// logging.
@@ -155,12 +157,15 @@ index 0000000..bb671cc
 +
 +    // Both ACL and the supported label must exist before build can execute
 +    // hosted initialization scripts. Registration errors create no window.
-+    app_handle
-+        .add_capability(secondary_capability(crate::LUMO_URL, &label)?)
-+        .map_err(|e| {
-+            warn!("lumo-ext: secondary capability registration failed: {e}");
-+            e.to_string()
-+        })?;
++    if app_handle.try_state::<SecondaryCapabilityReady>().is_none() {
++        app_handle
++            .add_capability(secondary_capability(crate::LUMO_URL)?)
++            .map_err(|e| {
++                warn!("lumo-ext: secondary capability registration failed: {e}");
++                e.to_string()
++            })?;
++        app_handle.manage(SecondaryCapabilityReady);
++    }
 +
 +    track(&label)?;
 +

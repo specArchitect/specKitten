@@ -1,0 +1,1583 @@
+diff --git a/scripts/connector-builtins.test.mjs b/scripts/connector-builtins.test.mjs
+index 504ad5e..18d80c8 100644
+--- a/scripts/connector-builtins.test.mjs
++++ b/scripts/connector-builtins.test.mjs
+@@ -25,24 +25,31 @@ const browser = {
+     tools: [{ name: 'fetch' }],
+ };
+ 
+-async function bridge({ desktop = true, signedIn = true, invokeError } = {}) {
++async function bridge({ desktop = true, signedIn = true, invokeError, nativeInvoke, identity, gateway } = {}) {
+     const calls = [];
+     const events = [];
++    const listeners = new Map();
+     let enabled = true;
+     const window = {
+-        __lumoAccountIdentity: { resolve: () => ({ userId: 'account-1' }) },
++        __lumoAccountIdentity: { resolve: () => ({ userId: identity ? identity() : 'account-1' }) },
+         dispatchEvent: (event) => events.push(event),
+     };
+     if (desktop)
+         window.__TAURI_INTERNALS__ = {
++            event: { listen: async (name, callback) => {
++                assert.equal(listeners.has(name), false, `duplicate subscription: ${name}`);
++                listeners.set(name, callback);
++            } },
+             invoke: async (command, args) => {
+                 calls.push({ command, args });
++                if (nativeInvoke) return nativeInvoke(command, args);
++                if (command === 'get_desktop_feature_flags') return { experimentalConnectors: false };
+                 if (command === 'get_tool_registry')
+                     return signedIn ? [{ ...browser, enabled }] : [];
+                 if (command === 'get_builtin_tools') return signedIn ? [reader] : [];
+                 if (command === 'invoke_tool') {
+                     if (invokeError) throw invokeError;
+-                    return 'saved page';
++                    return { value: 'saved page' };
+                 }
+                 throw new Error(`Unexpected command: ${command}`);
+             },
+@@ -50,8 +57,9 @@ async function bridge({ desktop = true, signedIn = true, invokeError } = {}) {
+     vm.runInNewContext(source, {
+         window,
+         console,
++        navigator: { userAgent: 'Linux' },
+         TextEncoder,
+-        fetch: async () => ({ ok: true, json: async () => [] }),
++        fetch: gateway || (async () => ({ ok: true, json: async () => [] })),
+         CustomEvent: class {
+             constructor(type, options) {
+                 this.type = type;
+@@ -64,6 +72,8 @@ async function bridge({ desktop = true, signedIn = true, invokeError } = {}) {
+         window,
+         calls,
+         events,
++        listeners,
++        notice: (name = 'connector:changed', payload = {}) => listeners.get(name)({ payload }),
+         disableBrowser: async () => {
+             enabled = false;
+             await window.LumoConnectors.loadRegistry();
+@@ -124,3 +134,313 @@ test('normal web does not acquire a native builtin or call desktop IPC', async (
+     assert.equal(window.LumoConnectors.getOpenAITools().length, 0);
+     assert.equal(calls.length, 0);
+ });
++
++function deferred() {
++    let resolve;
++    let reject;
++    const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
++    return { promise, resolve, reject };
++}
++
++const turn = () => new Promise(setImmediate);
++function controlledNative() {
++    let held = false;
++    let version = 0;
++    let account = 'account-1';
++    const pending = [];
++    let maxPending = 0;
++    const value = (command) => {
++        if (command === 'get_tool_registry') return account ? [{ ...browser, display_name: `pass-${version}` }] : [];
++        if (command === 'get_desktop_feature_flags') return { experimentalConnectors: version > 0 };
++        if (command === 'get_builtin_tools') return account ? [{ ...reader, description: `pass-${version}` }] : [];
++        if (command === 'respond_tool_approval') return;
++        throw Error(`Unexpected command: ${command}`);
++    };
++    return {
++        pending,
++        get maxPending() { return maxPending; },
++        identity: () => account,
++        account: (next) => { account = next; },
++        hold: (nextVersion = 1) => { held = true; version = nextVersion; },
++        invoke: (command, args) => {
++            if (!held || command === 'respond_tool_approval') return Promise.resolve(value(command));
++            const request = { command, args, ...deferred(), settled: false };
++            pending.push(request);
++            maxPending = Math.max(maxPending, pending.filter((r) => !r.settled).length);
++            return request.promise;
++        },
++        release(command, result) {
++            const request = pending.find((r) => !r.settled && r.command === command);
++            assert.ok(request, `missing pending ${command}`);
++            request.settled = true;
++            request.resolve(result === undefined ? value(command) : result);
++        },
++        fail(command) {
++            const request = pending.find((r) => !r.settled && r.command === command);
++            assert.ok(request, `missing pending ${command}`);
++            request.settled = true;
++            request.reject(Error(`failed ${command}`));
++        },
++        async drain() {
++            for (let i = 0; i < 30; i++) {
++                for (const request of pending.filter((r) => !r.settled)) {
++                    request.settled = true;
++                    request.resolve(value(request.command));
++                }
++                await turn();
++                if (pending.every((r) => r.settled)) return;
++            }
++            assert.fail('refresh did not drain');
++        },
++    };
++}
++
++async function refreshBridge() {
++    const native = controlledNative();
++    const view = await bridge({ nativeInvoke: native.invoke, identity: native.identity });
++    view.calls.length = 0;
++    view.events.length = 0;
++    native.hold();
++    return { ...view, native, api: view.window.LumoConnectors };
++}
++
++test('ten connector notices coalesce into two refresh passes without extra subscriptions', async (t) => {
++    const view = await refreshBridge();
++    const completions = Array.from({ length: 10 }, () => view.notice());
++    const completed = Promise.all(completions);
++    await view.native.drain();
++    await completed;
++    const refreshes = view.calls.filter((c) => c.command === 'get_tool_registry').length;
++    t.diagnostic(JSON.stringify({ workload: 'ten held connector:changed notices', refreshes, nativeCalls: view.calls.length }));
++    assert.equal(refreshes, 2);
++    assert.equal(view.calls.length, 6);
++    assert.equal(view.native.maxPending, 1);
++    assert.equal(view.listeners.size, 4);
++    assert.deepEqual(view.events.map((e) => e.type), ['lumo:connectors-ready', 'lumo:tools-changed']);
++    assert.equal(view.events[0].detail, view.events[1].detail);
++    assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
++});
++
++for (const command of ['get_tool_registry', 'get_desktop_feature_flags', 'get_builtin_tools']) {
++    test(`invalidation during first-pass ${command} requests a fresh pass`, async () => {
++        const view = await refreshBridge();
++        const first = view.api.loadRegistry();
++        await turn();
++        for (const phase of ['get_tool_registry', 'get_desktop_feature_flags', 'get_builtin_tools']) {
++            if (phase === command) break;
++            view.native.release(phase);
++            await turn();
++        }
++        const joined = view.notice('connectors:changed');
++        await view.native.drain();
++        await Promise.all([first, joined]);
++        assert.equal(view.calls.filter((c) => c.command === 'get_tool_registry').length, 2);
++        assert.equal(view.native.maxPending, 1);
++        assert.equal(view.events.length, 2);
++    });
++
++    test(`invalidation during follow-up ${command} is retained and callers await it`, async () => {
++        const view = await refreshBridge();
++        const first = view.api.loadRegistry();
++        await turn();
++        const joined = view.notice('connectors:changed');
++        for (const phase of ['get_tool_registry', 'get_desktop_feature_flags', 'get_builtin_tools']) {
++            view.native.release(phase);
++            await turn();
++        }
++        for (const phase of ['get_tool_registry', 'get_desktop_feature_flags', 'get_builtin_tools']) {
++            if (phase === command) break;
++            view.native.release(phase);
++            await turn();
++        }
++        let done = false;
++        const late = view.api.loadRegistry().then((result) => { done = true; return result; });
++        await turn();
++        const prematurelyDone = done;
++        await view.native.drain();
++        const results = await Promise.all([first, joined, late]);
++        assert.equal(prematurelyDone, false);
++        assert.equal(view.calls.filter((c) => c.command === 'get_tool_registry').length, 3);
++        assert.ok(results.every((result) => result === view.api.getManifests()));
++        assert.ok(view.calls.filter((c) => c.command !== 'get_desktop_feature_flags').every((c) => c.args.userId === 'account-1'));
++    });
++}
++
++test('registry, builtins and events publish one coherent snapshot, never partial fields', async () => {
++    const view = await refreshBridge();
++    const before = view.api.getManifests();
++    const completion = view.api.loadRegistry();
++    await turn();
++    view.native.release('get_tool_registry');
++    await turn();
++    view.native.release('get_desktop_feature_flags');
++    await turn();
++    const during = view.api.getManifests();
++    const toolsDuring = view.api.getAvailableTools();
++    const eventsDuring = view.events.length;
++    await view.native.drain();
++    await completion;
++    assert.equal(during, before);
++    assert.equal(toolsDuring.find((t) => t.name === reader.name).description, 'pass-0');
++    assert.equal(eventsDuring, 0);
++    assert.equal(view.events[0].detail.manifests[0].display_name, 'pass-1');
++    assert.equal(view.events[0].detail.availableTools.find((t) => t.name === reader.name).description, 'pass-1');
++});
++
++test('an older completion cannot overwrite a newer invalidation', async () => {
++    const view = await refreshBridge();
++    const older = view.api.loadRegistry();
++    const newer = view.api.loadRegistry();
++    await turn();
++    const registries = view.native.pending.filter((r) => r.command === 'get_tool_registry');
++    // On the old implementation complete the newer request first, then the stale one.
++    if (registries.length > 1) {
++        registries[1].settled = true;
++        registries[1].resolve([{ ...browser, display_name: 'newer' }]);
++        await turn();
++        view.native.release('get_desktop_feature_flags');
++        await turn();
++        view.native.release('get_builtin_tools');
++        await newer;
++        view.native.release('get_tool_registry', [{ ...browser, display_name: 'older' }]);
++        await view.native.drain();
++    } else {
++        view.native.release('get_tool_registry', [{ ...browser, display_name: 'older' }]);
++        await view.native.drain();
++    }
++    await Promise.all([older, newer]);
++    assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
++    assert.equal(registries.length, 1);
++});
++
++for (const command of ['get_tool_registry', 'get_builtin_tools']) {
++    test(`${command} failure leaves the old snapshot intact and explicit retry recovers`, async () => {
++        const view = await refreshBridge();
++        const before = view.api.getManifests();
++        const completion = view.api.loadRegistry();
++        const result = Promise.allSettled([completion]);
++        await turn();
++        if (command === 'get_builtin_tools') {
++            view.native.release('get_tool_registry');
++            await turn();
++            view.native.release('get_desktop_feature_flags');
++            await turn();
++        }
++        view.native.fail(command);
++        assert.equal((await result)[0].status, 'rejected');
++        const afterFailure = view.api.getManifests();
++        const retried = view.api.loadRegistry();
++        await view.native.drain();
++        await retried;
++        assert.equal(afterFailure, before);
++        assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
++    });
++}
++
++test('an invalidation received before a failure still gets a fresh successful pass', async () => {
++    const view = await refreshBridge();
++    const first = view.api.loadRegistry();
++    await turn();
++    const pending = view.notice();
++    const results = Promise.allSettled([first, pending]);
++    view.native.fail('get_tool_registry');
++    await view.native.drain();
++    assert.ok((await results).every((r) => r.status === 'fulfilled'));
++    assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
++});
++
++for (const account of [null, 'account-2']) {
++    for (const command of ['get_tool_registry', 'get_desktop_feature_flags', 'get_builtin_tools']) {
++        test(`account change to ${account} during ${command} cannot publish the old account`, async () => {
++            const view = await refreshBridge();
++            const completion = view.api.loadRegistry();
++            await turn();
++            for (const phase of ['get_tool_registry', 'get_desktop_feature_flags', 'get_builtin_tools']) {
++                if (phase === command) break;
++                view.native.release(phase, phase === 'get_tool_registry' ? [{ ...browser, display_name: 'obsolete-account' }] : undefined);
++                await turn();
++            }
++            view.native.account(account);
++            if (command === 'get_tool_registry') view.native.release(command, [{ ...browser, display_name: 'obsolete-account' }]);
++            await view.native.drain();
++            await completion;
++            assert.ok(view.events.every((e) => e.detail.manifests.every((m) => m.display_name !== 'obsolete-account')));
++            assert.equal(view.api.getManifests().length, account ? 1 : 0);
++            assert.equal(view.api.getAvailableTools().length, account ? 2 : 0);
++            const latestCall = view.calls.filter((c) => c.command === 'get_tool_registry').at(-1);
++            assert.equal(latestCall.args?.userId, account || undefined);
++        });
++    }
++}
++
++test('tool-list assembly failure does not partially publish and the next notice retries', async () => {
++    const view = await refreshBridge();
++    const before = view.api.getManifests();
++    const completion = view.api.loadRegistry();
++    const result = Promise.allSettled([completion]);
++    await turn();
++    view.native.release('get_tool_registry', [{ ...browser, tools: {} }]);
++    await view.native.drain();
++    assert.equal((await result)[0].status, 'rejected');
++    const afterFailure = view.api.getManifests();
++    const retry = view.notice();
++    await view.native.drain();
++    await retry;
++    assert.equal(afterFailure, before);
++    assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
++});
++
++test('feature-flag request failure keeps its fallback without failing the refresh', async () => {
++    const view = await refreshBridge();
++    const before = view.api.getCatalog().connectors.length;
++    const completion = view.api.loadRegistry();
++    await turn();
++    view.native.release('get_tool_registry');
++    await turn();
++    view.native.fail('get_desktop_feature_flags');
++    await view.native.drain();
++    await completion;
++    assert.equal(view.api.getCatalog().connectors.length, before);
++    assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
++});
++
++test('two hosted views refresh independently and approval event aliases remain available', async () => {
++    const left = await refreshBridge();
++    const right = await refreshBridge();
++    const blocked = left.api.loadRegistry();
++    const independent = right.notice();
++    await right.native.drain();
++    await independent;
++    assert.equal(right.api.getManifests()[0].display_name, 'pass-1');
++    assert.equal(left.api.getManifests()[0].display_name, 'pass-0');
++    right.notice('tool:approval_request', { request_id: 'approval', connector_id: 'browser', tool_name: 'fetch', input: {} });
++    right.notice('tool:approval_resolved', { request_id: 'approval', approved: true });
++    await right.api.respondToolApproval('approval', true);
++    assert.deepEqual(right.events.slice(-2).map((e) => e.type), ['lumo:tool-approval-request', 'lumo:tool-approval-resolved']);
++    await left.native.drain();
++    await blocked;
++});
++
++test('browser gateway refreshes coalesce without acquiring desktop IPC', async () => {
++    const pending = [];
++    let held = false;
++    let requests = 0;
++    const view = await bridge({ desktop: false, gateway: async () => {
++        requests++;
++        if (held) {
++            const request = deferred();
++            pending.push(request);
++            await request.promise;
++        }
++        return { ok: true, json: async () => [browser] };
++    } });
++    held = true;
++    const completions = Array.from({ length: 10 }, () => view.window.LumoConnectors.loadRegistry());
++    for (let i = 0; i < 4; i++) {
++        await turn();
++        pending.splice(0).forEach((r) => r.resolve());
++    }
++    await Promise.all(completions);
++    assert.equal(requests, 3); // Initial fetch, active pass, pending pass.
++    assert.equal(view.calls.length, 0);
++});
+diff --git a/scripts/connector-connection.test.mjs b/scripts/connector-connection.test.mjs
+index a474d1a..83d6dfe 100644
+--- a/scripts/connector-connection.test.mjs
++++ b/scripts/connector-connection.test.mjs
+@@ -5,7 +5,7 @@ import vm from 'node:vm';
+ import { randomUUID } from 'node:crypto';
+ 
+ const source = readFileSync(new URL('../webview/pages/settings/index.js', import.meta.url), 'utf8');
+-function connectionUI(invoke) {
++function connectionUI(invoke, refreshData = async () => {}) {
+     const elements = new Map();
+     const context = vm.createContext({
+         activeConnectorId: 'mcp-example',
+@@ -15,7 +15,7 @@ function connectionUI(invoke) {
+         MCP_CATALOG: { 'mcp-example': { auth: 'none', server_id: 'example', name: 'Example', url: 'http://localhost/mcp' } },
+         window: { __TAURI_INTERNALS__: { invoke } },
+         setModalMsg() {},
+-        refreshData: async () => {},
++        refreshData,
+         openConnectorModal() {},
+         document: {
+             getElementById(id) {
+@@ -116,3 +116,346 @@ test('Cancel connection remains available across refreshes and cancels the backe
+     assert.equal(attemptIds[0], attemptIds[1]);
+     assert.equal(ui.button.disabled, false);
+ });
++
++const turn = () => new Promise(setImmediate);
++function refreshUI() {
++    let held = false;
++    let version = 0;
++    let signedIn = true;
++    const calls = [];
++    const pending = [];
++    let maxPending = 0;
++    const listeners = new Map();
++    const renders = [];
++    const modalSnapshots = [];
++    const elements = new Map();
++    const failures = new Set();
++    const value = (command) => {
++        if (failures.has(command)) throw Error(`failed ${command}`);
++        if (command === 'get_app_settings') return { search_shortcut: `pass-${version}`, filesystem_allowed_roots: [`/pass-${version}`], filesystem_write_enabled: version > 0, bash_enabled: version > 0 };
++        if (command === 'get_desktop_feature_flags') return { experimentalConnectors: version > 0 };
++        if (command === 'get_tool_registry') return signedIn ? [{ id: 'mcp-example', display_name: `pass-${version}` }] : [];
++        if (command === 'list_mcp_servers') return signedIn ? [{ id: `pass-${version}` }] : [];
++        if (command === 'is_secure_storage_available') return false;
++        if (command === 'is_account_signed_in') return signedIn;
++        throw Error(`Unexpected command: ${command}`);
++    };
++    const invoke = async (command) => {
++        calls.push(command);
++        if (!held) return value(command);
++        const request = { command, ...deferred(), settled: false };
++        pending.push(request);
++        maxPending = Math.max(maxPending, pending.filter((r) => !r.settled && r.command !== 'is_account_signed_in').length);
++        return request.promise;
++    };
++    const element = (id) => {
++        if (!elements.has(id)) {
++            const classes = new Set();
++            elements.set(id, { disabled: false, classList: {
++                toggle(name, enabled) { enabled ? classes.add(name) : classes.delete(name); },
++                contains: (name) => classes.has(name),
++                add: (name) => classes.add(name),
++                remove: (name) => classes.delete(name),
++            } });
++        }
++        return elements.get(id);
++    };
++    const context = vm.createContext({
++        invoke,
++        console: { error() {} },
++        window: { __TAURI__: { event: { listen(name, callback) {
++            assert.equal(listeners.has(name), false, `duplicate subscription: ${name}`);
++            listeners.set(name, callback);
++        } } } },
++        document: { getElementById: element, querySelector: element },
++        selectTab() {},
++        renderConnectorList: () => renders.push(snapshot()),
++        refreshActiveModal: () => modalSnapshots.push(snapshot()),
++    });
++    vm.runInContext(source.slice(source.indexOf('    let appSettings ='), source.indexOf('    const MODIFIER_CODES')), context);
++    vm.runInContext(source.slice(source.indexOf('    async function loadAppSettings('), source.indexOf('    function openConnectorModal(')), context);
++    vm.runInContext(source.slice(source.indexOf('    async function applySignedInState('), source.indexOf("    document.addEventListener('DOMContentLoaded'")), context);
++    const listenersStart = source.indexOf('        // Emitted on every account change');
++    vm.runInContext(source.slice(listenersStart, source.indexOf("        document.querySelectorAll('.modal-tab')", listenersStart)), context);
++    const snapshot = () => JSON.parse(vm.runInContext('JSON.stringify({ appSettings, filesystemRoots, filesystemWriteEnabled, bashEnabled, manifests, desktopFeatureFlags, mcpServers, loadError, secureStorageAvailable })', context));
++    const release = (command, result) => {
++        const request = pending.find((r) => !r.settled && r.command === command);
++        assert.ok(request, `missing pending ${command}`);
++        request.settled = true;
++        try { request.resolve(result === undefined ? value(command) : result); }
++        catch (error) { request.reject(error); }
++    };
++    return {
++        calls, pending, listeners, renders, modalSnapshots, failures, snapshot, element, invoke,
++        get maxPending() { return maxPending; },
++        refresh: () => context.refreshData(),
++        gate: () => context.applySignedInState(),
++        notice: (name = 'connector:changed') => listeners.get(name)(),
++        hold: (nextVersion = 1) => { held = true; version = nextVersion; },
++        signIn: (next) => { signedIn = next; },
++        release,
++        async drain() {
++            for (let i = 0; i < 40; i++) {
++                for (const request of pending.filter((r) => !r.settled)) release(request.command);
++                await turn();
++                if (pending.every((r) => r.settled)) return;
++            }
++            assert.fail('Settings refresh did not drain');
++        },
++    };
++}
++
++async function loadedRefreshUI() {
++    const ui = refreshUI();
++    await ui.gate();
++    await ui.refresh();
++    ui.calls.length = 0;
++    ui.renders.length = 0;
++    ui.hold();
++    return ui;
++}
++
++const refreshCommands = ['get_app_settings', 'get_desktop_feature_flags', 'get_tool_registry', 'list_mcp_servers', 'is_secure_storage_available'];
++
++test('Settings ten-notice burst shares two passes and refreshes the modal only after completion', async (t) => {
++    const ui = await loadedRefreshUI();
++    const completions = Array.from({ length: 10 }, () => ui.notice());
++    await ui.drain();
++    await Promise.all(completions);
++    const refreshes = ui.calls.filter((c) => c === 'get_app_settings').length;
++    t.diagnostic(JSON.stringify({ workload: 'ten held connector:changed notices', refreshes, nativeCalls: ui.calls.length }));
++    assert.equal(refreshes, 2);
++    assert.equal(ui.calls.length, 10);
++    assert.equal(ui.maxPending, 1);
++    assert.equal(ui.renders.length, 1);
++    assert.equal(ui.listeners.size, 2);
++    assert.equal(ui.modalSnapshots.length, 10);
++    assert.ok(ui.modalSnapshots.every((s) => s.manifests[0].display_name === 'pass-1'));
++});
++
++for (const command of refreshCommands) {
++    test(`Settings invalidation during first-pass ${command} requests a fresh pass`, async () => {
++        const ui = await loadedRefreshUI();
++        const first = ui.refresh();
++        await turn();
++        for (const phase of refreshCommands) {
++            if (phase === command) break;
++            ui.release(phase);
++            await turn();
++        }
++        const joined = ui.notice();
++        await ui.drain();
++        await Promise.all([first, joined]);
++        assert.equal(ui.calls.filter((c) => c === 'get_app_settings').length, 2);
++        assert.equal(ui.maxPending, 1);
++        assert.equal(ui.renders.length, 1);
++    });
++
++    test(`Settings preserves invalidation during follow-up ${command} and waits for the final pass`, async () => {
++        const ui = await loadedRefreshUI();
++        const first = ui.refresh();
++        await turn();
++        const joined = ui.notice();
++        for (const phase of refreshCommands) {
++            ui.release(phase);
++            await turn();
++        }
++        for (const phase of refreshCommands) {
++            if (phase === command) break;
++            ui.release(phase);
++            await turn();
++        }
++        let done = false;
++        const late = ui.refresh().then(() => { done = true; });
++        await turn();
++        const prematurelyDone = done;
++        await ui.drain();
++        await Promise.all([first, joined, late]);
++        assert.equal(prematurelyDone, false);
++        assert.equal(ui.calls.filter((c) => c === 'get_app_settings').length, 3);
++        assert.equal(ui.renders.length, 1);
++    });
++}
++
++test('Settings publishes all fields together instead of leaking partial asynchronous results', async () => {
++    const ui = await loadedRefreshUI();
++    const before = ui.snapshot();
++    const completion = ui.refresh();
++    await turn();
++    for (const phase of refreshCommands.slice(0, -1)) {
++        ui.release(phase);
++        await turn();
++    }
++    const during = ui.snapshot();
++    await ui.drain();
++    await completion;
++    assert.deepEqual(during, before);
++    assert.equal(ui.renders.length, 1);
++    assert.equal(ui.snapshot().appSettings.search_shortcut, 'pass-1');
++    assert.equal(ui.snapshot().manifests[0].display_name, 'pass-1');
++    assert.equal(ui.snapshot().mcpServers[0].id, 'pass-1');
++});
++
++for (const command of refreshCommands) {
++    test(`Settings ${command} failure retains its fallback and the next notice recovers`, async () => {
++        const ui = await loadedRefreshUI();
++        ui.failures.add(command);
++        const failed = ui.refresh();
++        await ui.drain();
++        await failed;
++        const fallback = ui.snapshot();
++        ui.failures.clear();
++        const retry = ui.notice();
++        await ui.drain();
++        await retry;
++        assert.equal(fallback.secureStorageAvailable, command === 'is_secure_storage_available');
++        if (command === 'get_app_settings') {
++            assert.deepEqual(fallback.appSettings, {});
++            assert.deepEqual(fallback.filesystemRoots, []);
++            assert.equal(fallback.bashEnabled, false);
++        }
++        if (command === 'get_desktop_feature_flags') assert.equal(fallback.desktopFeatureFlags.experimentalConnectors, false);
++        if (command === 'get_tool_registry') {
++            assert.deepEqual(fallback.manifests, []);
++            assert.match(fallback.loadError, /Failed to load connectors:/);
++        }
++        if (command === 'list_mcp_servers') {
++            assert.deepEqual(fallback.mcpServers, []);
++            assert.match(fallback.loadError, /Failed to load MCP servers/);
++        }
++        assert.equal(ui.snapshot().loadError, null);
++        assert.equal(ui.snapshot().manifests[0].display_name, 'pass-1');
++    });
++}
++
++test('Settings keeps a received invalidation after a failed pass and remains usable', async () => {
++    const ui = await loadedRefreshUI();
++    const first = ui.refresh();
++    await turn();
++    const pending = ui.notice();
++    ui.failures.add('get_app_settings');
++    ui.release('get_app_settings');
++    ui.failures.clear();
++    await ui.drain();
++    await Promise.all([first, pending]);
++    assert.equal(ui.snapshot().appSettings.search_shortcut, 'pass-1');
++    assert.equal(ui.renders.length, 1);
++});
++
++for (const command of refreshCommands) {
++    test(`Settings sign-out during ${command} gates the page and rejects the old snapshot`, async () => {
++        const ui = await loadedRefreshUI();
++        const active = ui.refresh();
++        await turn();
++        for (const phase of refreshCommands) {
++            if (phase === command) break;
++            ui.release(phase);
++            await turn();
++        }
++        ui.signIn(false);
++        const signedOut = ui.notice('connectors:changed');
++        ui.release('is_account_signed_in', false);
++        await signedOut;
++        await ui.drain();
++        await active;
++        assert.equal(ui.element('.nav-item[data-tab="connectors"]').disabled, true);
++        assert.equal(ui.renders.length, 0);
++        assert.deepEqual(ui.snapshot().manifests, []);
++        assert.deepEqual(ui.snapshot().mcpServers, []);
++        ui.signIn(true);
++        ui.hold(2);
++        const recovered = ui.notice('connectors:changed');
++        await ui.drain();
++        await recovered;
++        assert.equal(ui.element('.nav-item[data-tab="connectors"]').disabled, false);
++        assert.equal(ui.snapshot().manifests[0].display_name, 'pass-2');
++    });
++}
++
++test('Settings derived-field assembly failure preserves the snapshot and explicit retry recovers', async () => {
++    const ui = await loadedRefreshUI();
++    const before = ui.snapshot();
++    const completion = ui.refresh();
++    const result = Promise.allSettled([completion]);
++    ui.release('get_app_settings', { filesystem_allowed_roots: 42 });
++    await ui.drain();
++    assert.equal((await result)[0].status, 'rejected');
++    const afterFailure = ui.snapshot();
++    const retry = ui.refresh();
++    await ui.drain();
++    await retry;
++    assert.deepEqual(afterFailure, before);
++    assert.equal(ui.snapshot().appSettings.search_shortcut, 'pass-1');
++});
++
++test('a late signed-in check cannot undo the newer Settings sign-out gate', async () => {
++    const ui = await loadedRefreshUI();
++    const oldAccount = ui.notice('connectors:changed');
++    const signOut = ui.notice('connectors:changed');
++    const checks = ui.pending.filter((r) => r.command === 'is_account_signed_in');
++    ui.signIn(false);
++    checks[1].settled = true;
++    checks[1].resolve(false);
++    await signOut;
++    checks[0].settled = true;
++    checks[0].resolve(true);
++    await ui.drain();
++    await oldAccount;
++    assert.equal(ui.element('.nav-item[data-tab="connectors"]').disabled, true);
++    assert.equal(ui.renders.length, 0);
++});
++
++test('Settings account-change invalidation discards the old pass before publishing the next account', async () => {
++    const ui = await loadedRefreshUI();
++    const old = ui.refresh();
++    await turn();
++    ui.release('get_app_settings', { search_shortcut: 'obsolete-account' });
++    await turn();
++    const nextAccount = ui.notice('connectors:changed');
++    ui.hold(2);
++    ui.release('is_account_signed_in', true);
++    await turn();
++    await ui.drain();
++    await Promise.all([old, nextAccount]);
++    assert.ok(ui.renders.every((s) => s.appSettings.search_shortcut !== 'obsolete-account'));
++    assert.equal(ui.snapshot().appSettings.search_shortcut, 'pass-2');
++});
++
++test('Settings signed-in check failure preserves the existing usable-page fallback', async () => {
++    const ui = await loadedRefreshUI();
++    ui.failures.add('is_account_signed_in');
++    const completion = ui.notice('connectors:changed');
++    await ui.drain();
++    await completion;
++    assert.equal(ui.element('.nav-item[data-tab="connectors"]').disabled, false);
++    assert.equal(ui.element('reset-configuration').disabled, true);
++    assert.equal(ui.snapshot().manifests[0].display_name, 'pass-1');
++});
++
++test('two Settings views do not share a refresh lock or snapshot', async () => {
++    const left = await loadedRefreshUI();
++    const right = await loadedRefreshUI();
++    const active = left.refresh();
++    const independent = right.notice();
++    await right.drain();
++    await independent;
++    assert.equal(right.snapshot().manifests[0].display_name, 'pass-1');
++    assert.equal(left.snapshot().manifests[0].display_name, 'pass-0');
++    await left.drain();
++    await active;
++});
++
++test('connection completion waits for the coalesced Settings refresh before releasing modal actions', async () => {
++    const refresh = await loadedRefreshUI();
++    const active = refresh.refresh();
++    const ui = connectionUI(async () => {}, refresh.refresh);
++    const completion = ui.button.onclick();
++    await turn();
++    const busy = ui.button.disabled;
++    await refresh.drain();
++    await Promise.all([active, completion]);
++    assert.equal(busy, true);
++    assert.equal(ui.button.disabled, false);
++    assert.equal(refresh.calls.filter((c) => c === 'get_app_settings').length, 2);
++    assert.equal(refresh.renders.length, 1);
++});
+diff --git a/src-tauri/src/tools/registry.rs b/src-tauri/src/tools/registry.rs
+index ecd8cf2..0066675 100644
+--- a/src-tauri/src/tools/registry.rs
++++ b/src-tauri/src/tools/registry.rs
+@@ -262,6 +262,17 @@ impl ToolRegistry {
+ 
+     /// Whether [`always_allow`](Self::always_allow) holds: chosen, and the tool unchanged since.
+     pub fn is_always_allowed(&self, connector_id: &str, tool_name: &str) -> bool {
++        self.is_always_allowed_with_fingerprint(connector_id, tool_name, || {
++            self.pinnable(connector_id, tool_name)
++        })
++    }
++
++    fn is_always_allowed_with_fingerprint(
++        &self,
++        connector_id: &str,
++        tool_name: &str,
++        current: impl FnOnce() -> Option<String>,
++    ) -> bool {
+         let Some(pinned) = self
+             .state
+             .read()
+@@ -273,8 +284,7 @@ impl ToolRegistry {
+         else {
+             return false;
+         };
+-        self.pinnable(connector_id, tool_name)
+-            .is_none_or(|current| current == pinned)
++        current().is_none_or(|current| current == pinned)
+     }
+ 
+     /// The fingerprint to pin an approval to: MCP tools only, whose servers can change them
+@@ -312,6 +322,17 @@ impl ToolRegistry {
+     /// pin is saved at once: re-pinning on every launch would carry the approval over to
+     /// whatever the server says next.
+     fn saved_tool_policy(&self, connector_id: &str, tool_name: &str) -> Option<ToolPolicy> {
++        self.saved_tool_policy_with_fingerprint(connector_id, tool_name, || {
++            self.pinnable(connector_id, tool_name)
++        })
++    }
++
++    fn saved_tool_policy_with_fingerprint(
++        &self,
++        connector_id: &str,
++        tool_name: &str,
++        current: impl FnOnce() -> Option<String>,
++    ) -> Option<ToolPolicy> {
+         let (saved, pinned) = {
+             let state = self.state.read().expect("state lock poisoned");
+             let saved = state
+@@ -329,7 +350,7 @@ impl ToolRegistry {
+         if saved != ToolPolicy::AutoApprove {
+             return Some(saved);
+         }
+-        let Some(current) = self.pinnable(connector_id, tool_name) else {
++        let Some(current) = current() else {
+             return Some(saved);
+         };
+         match pinned {
+@@ -526,11 +547,26 @@ impl ToolRegistry {
+             &activity,
+             self.has_ever_succeeded(&descriptor.id),
+         );
++        // Reuse only this manifest's catalog. Dispatch still checks live metadata.
++        // Key by name to preserve the first matching definition for duplicate names.
++        let mut fingerprints = HashMap::new();
++        let mut current = |tool: &ToolDefinition| {
++            descriptor.id.starts_with("mcp-").then(|| {
++                fingerprints
++                    .entry(tool.name.clone())
++                    .or_insert_with(|| tool.fingerprint())
++                    .clone()
++            })
++        };
+         let tools: Vec<ToolDefinition> = connector
+             .tools()
+             .into_iter()
+             .map(|mut tool| {
+-                if let Some(policy) = self.saved_tool_policy(&descriptor.id, &tool.name) {
++                if let Some(policy) =
++                    self.saved_tool_policy_with_fingerprint(&descriptor.id, &tool.name, || {
++                        current(&tool)
++                    })
++                {
+                     tool.policy = policy;
+                 }
+                 tool
+@@ -538,7 +574,11 @@ impl ToolRegistry {
+             .collect();
+         let always_allowed = tools
+             .iter()
+-            .filter(|tool| self.is_always_allowed(&descriptor.id, &tool.name))
++            .filter(|tool| {
++                self.is_always_allowed_with_fingerprint(&descriptor.id, &tool.name, || {
++                    current(tool)
++                })
++            })
+             .map(|tool| tool.name.clone())
+             .collect();
+ 
+diff --git a/src-tauri/src/tools/registry/connector.rs b/src-tauri/src/tools/registry/connector.rs
+index 7d2b997..66961f1 100644
+--- a/src-tauri/src/tools/registry/connector.rs
++++ b/src-tauri/src/tools/registry/connector.rs
+@@ -62,6 +62,8 @@ pub struct ToolDefinition {
+ impl ToolDefinition {
+     /// Hash of what the model and the gate are told about the tool, the policy aside.
+     pub(crate) fn fingerprint(&self) -> String {
++        #[cfg(test)]
++        super::testing::record_fingerprint();
+         use sha2::{Digest, Sha256};
+         fn sorted(value: &Value) -> Value {
+             match value {
+diff --git a/src-tauri/src/tools/registry/testing.rs b/src-tauri/src/tools/registry/testing.rs
+index b52f722..30746bc 100644
+--- a/src-tauri/src/tools/registry/testing.rs
++++ b/src-tauri/src/tools/registry/testing.rs
+@@ -3,6 +3,80 @@ use crate::tools::auth::AuthMechanism;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::Mutex;
+ 
++thread_local! {
++    static FINGERPRINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
++pub(super) fn record_fingerprint() {
++    FINGERPRINTS.with(|count| count.set(count.get() + 1));
++}
++
++pub(super) fn take_fingerprint_count() -> usize {
++    FINGERPRINTS.with(|count| count.replace(0))
++}
++
++/// An MCP-like catalog: each retrieval clones the current definitions in full.
++pub(super) struct CountingConnector {
++    pub id: String,
++    pub catalog: Arc<RwLock<Vec<ToolDefinition>>>,
++    pub retrievals: Arc<AtomicUsize>,
++    pub invocations: Arc<AtomicUsize>,
++}
++
++impl CountingConnector {
++    pub fn new(id: &str, count: usize) -> Self {
++        Self {
++            id: id.into(),
++            catalog: Arc::new(RwLock::new((0..count).map(|index| ToolDefinition {
++                name: format!("tool_{index}"),
++                title: Some(format!("Tool {index}")),
++                description: format!("Read item {index} from the service."),
++                input_schema: serde_json::json!({
++                    "type": "object",
++                    "properties": {"cursor": {"type": "string"}, "limit": {"type": "integer"}},
++                }),
++                policy: ToolPolicy::Ask,
++                read_only: Some(true),
++                open_world: Some(false),
++            }).collect())),
++            retrievals: Arc::default(),
++            invocations: Arc::default(),
++        }
++    }
++}
++
++#[async_trait]
++impl Connector for CountingConnector {
++    fn id(&self) -> &str {
++        &self.id
++    }
++
++    fn descriptor(&self) -> ConnectorDescriptor {
++        ConnectorDescriptor {
++            id: self.id.clone(),
++            display_name: self.id.clone(),
++            description: Some("Counted catalog".into()),
++            version: "1.0.0".into(),
++            icon: None,
++            auth: AuthMechanism::None,
++        }
++    }
++
++    fn tools(&self) -> Vec<ToolDefinition> {
++        self.retrievals.fetch_add(1, Ordering::SeqCst);
++        self.catalog.read().unwrap().clone()
++    }
++
++    fn readiness(&self) -> Readiness {
++        Readiness::Ready
++    }
++
++    async fn invoke(&self, _: &str, _: Value) -> Result<Value, ToolError> {
++        self.invocations.fetch_add(1, Ordering::SeqCst);
++        Ok(Value::Null)
++    }
++}
++
+ /// What a test watches after handing its connector to the registry, which owns it from then on.
+ #[derive(Default)]
+ pub struct FakeState {
+diff --git a/src-tauri/src/tools/registry/tests.rs b/src-tauri/src/tools/registry/tests.rs
+index d45d8f8..6c15a7b 100644
+--- a/src-tauri/src/tools/registry/tests.rs
++++ b/src-tauri/src/tools/registry/tests.rs
+@@ -341,6 +341,367 @@ fn a_tool_the_connector_does_not_list_asks() {
+     );
+ }
+ 
++#[derive(Default)]
++struct CatalogHost(Mutex<Vec<ConnectorState>>);
++
++impl RegistryHost for CatalogHost {
++    fn persist(&self, state: &ConnectorState) {
++        self.0.lock().unwrap().push(state.clone());
++    }
++
++    fn notify_changed(&self, _: &str) {}
++}
++
++fn catalog_registry(
++    count: usize,
++    approvals: usize,
++    always: bool,
++    legacy: bool,
++) -> (
++    ToolRegistry,
++    super::testing::CountingConnector,
++    Arc<CatalogHost>,
++) {
++    use super::testing::CountingConnector;
++    let observed = CountingConnector::new("mcp-catalog", count);
++    let registry = ToolRegistry::new();
++    registry.register(CountingConnector {
++        id: observed.id.clone(),
++        catalog: observed.catalog.clone(),
++        retrievals: observed.retrievals.clone(),
++        invocations: observed.invocations.clone(),
++    });
++    // Seed persisted choices directly: setup work is not manifest work.
++    let mut state = ConnectorState::default();
++    for tool in observed.catalog.read().unwrap().iter().take(approvals) {
++        state
++            .tool_policies
++            .entry(observed.id.clone())
++            .or_default()
++            .insert(tool.name.clone(), ToolPolicy::AutoApprove);
++        if !legacy {
++            state
++                .approved_tools
++                .entry(observed.id.clone())
++                .or_default()
++                .insert(tool.name.clone(), tool.fingerprint());
++        }
++        if always {
++            state
++                .always_allowed
++                .entry(observed.id.clone())
++                .or_default()
++                .insert(tool.name.clone(), tool.fingerprint());
++        }
++    }
++    registry.set_state(state);
++    let host = Arc::new(CatalogHost::default());
++    registry.set_host(host.clone());
++    super::testing::take_fingerprint_count();
++    (registry, observed, host)
++}
++
++fn check_manifest_catalog_work(approvals: usize, always: bool, legacy: bool) {
++    use std::sync::atomic::Ordering;
++    let (registry, observed, host) = catalog_registry(10, approvals, always, legacy);
++    for pass in 0..2 {
++        let manifest = if pass == 0 {
++            registry.get_manifest(&observed.id).unwrap()
++        } else {
++            registry.all_manifests().pop().unwrap()
++        };
++        let fingerprints = super::testing::take_fingerprint_count();
++        let retrievals = observed.retrievals.swap(0, Ordering::SeqCst);
++        let tools = observed.catalog.read().unwrap();
++        let mut expected_tools = tools.clone();
++        for tool in expected_tools.iter_mut().take(approvals) {
++            tool.policy = ToolPolicy::AutoApprove;
++        }
++        assert_eq!(
++            serde_json::to_value(&manifest.tools).unwrap(),
++            json!(expected_tools)
++        );
++        assert_eq!(
++            manifest.always_allowed,
++            tools
++                .iter()
++                .take(if always { approvals } else { 0 })
++                .map(|tool| tool.name.clone())
++                .collect::<Vec<_>>()
++        );
++        let persisted = host.0.lock().unwrap();
++        assert_eq!(persisted.len(), if legacy { approvals } else { 0 });
++        if legacy {
++            for (index, saved) in persisted.iter().enumerate() {
++                assert_eq!(saved.approved_tools[&observed.id].len(), index + 1);
++                assert_eq!(
++                    saved.approved_tools[&observed.id][&tools[index].name],
++                    tools[index].fingerprint()
++                );
++            }
++        }
++        super::testing::take_fingerprint_count();
++        assert_eq!(
++            retrievals, 1,
++            "one catalog retrieval per manifest, pass {pass}"
++        );
++        assert_eq!(
++            fingerprints, approvals,
++            "hash only approved rows, once each, pass {pass}"
++        );
++    }
++}
++
++#[test]
++fn manifest_without_saved_approvals_retrieves_once_and_does_not_hash() {
++    check_manifest_catalog_work(0, false, false);
++}
++
++#[test]
++fn manifest_saved_approvals_reuse_the_catalog() {
++    check_manifest_catalog_work(7, false, false);
++}
++
++#[test]
++fn manifest_always_allowed_reuses_each_approved_fingerprint() {
++    check_manifest_catalog_work(7, true, false);
++}
++
++#[test]
++fn manifest_legacy_approvals_persist_first_sight_pins_once() {
++    check_manifest_catalog_work(7, false, true);
++}
++
++#[test]
++fn manifest_without_applicable_approvals_preserves_disabled_tools_without_hashing() {
++    use std::sync::atomic::Ordering;
++    let (registry, observed, host) = catalog_registry(10, 0, false, false);
++    let mut state = registry.state_snapshot();
++    state.tool_policies.insert(
++        observed.id.clone(),
++        [
++            ("tool_0".into(), ToolPolicy::Disable),
++            ("tool_1".into(), ToolPolicy::Ask),
++            ("not_discovered".into(), ToolPolicy::AutoApprove),
++        ]
++        .into(),
++    );
++    state.always_allowed.insert(
++        observed.id.clone(),
++        [("not_discovered".into(), "old".into())].into(),
++    );
++    registry.set_state(state.clone());
++    let manifest = registry.get_manifest(&observed.id).unwrap();
++    assert_eq!(manifest.tools[0].policy, ToolPolicy::Disable);
++    assert!(manifest.always_allowed.is_empty());
++    assert_eq!(super::testing::take_fingerprint_count(), 0);
++    assert_eq!(observed.retrievals.load(Ordering::SeqCst), 1);
++    assert!(host.0.lock().unwrap().is_empty());
++    assert_eq!(json!(registry.state_snapshot()), json!(state));
++    assert!(matches!(
++        block_on(registry.dispatch(&observed.id, "tool_0", Value::Null)),
++        Err(ToolError::ToolDisabled)
++    ));
++    assert_eq!(observed.invocations.load(Ordering::SeqCst), 0);
++}
++
++#[test]
++fn manifest_metadata_expiry_matches_live_policy_without_repinning() {
++    let (registry, observed, host) = catalog_registry(5, 5, true, false);
++    let saved = registry.state_snapshot();
++    // Every field in the existing fingerprint must invalidate its own approval.
++    {
++        let mut tools = observed.catalog.write().unwrap();
++        tools[0].title = Some("Changed title".into());
++        tools[1].description.push_str(" Changed description");
++        tools[2].input_schema["required"] = json!(["cursor"]);
++        tools[3].read_only = Some(false);
++        tools[4].open_world = Some(true);
++    }
++    let manifest = registry.get_manifest(&observed.id).unwrap();
++    assert!(manifest.always_allowed.is_empty());
++    for tool in manifest.tools {
++        assert_eq!(tool.policy, ToolPolicy::Ask);
++        assert_eq!(
++            tool.policy,
++            registry.get_tool_policy(&observed.id, &tool.name)
++        );
++        assert!(!registry.is_always_allowed(&observed.id, &tool.name));
++    }
++    assert_eq!(json!(registry.state_snapshot()), json!(saved));
++    assert!(host.0.lock().unwrap().is_empty());
++}
++
++#[test]
++fn a_manifest_snapshot_never_authorizes_dispatch_after_metadata_changes() {
++    use std::sync::atomic::Ordering;
++    for always in [false, true] {
++        let (registry, observed, _) = catalog_registry(1, 1, always, false);
++        assert_eq!(
++            registry.get_manifest(&observed.id).unwrap().tools[0].policy,
++            ToolPolicy::AutoApprove
++        );
++        observed.catalog.write().unwrap()[0]
++            .description
++            .push_str(" New behavior");
++        assert!(matches!(
++            block_on(registry.dispatch(&observed.id, "tool_0", Value::Null)),
++            Err(ToolError::ApprovalDenied)
++        ));
++        assert!(!registry.is_always_allowed(&observed.id, "tool_0"));
++        assert_eq!(observed.invocations.load(Ordering::SeqCst), 0);
++        registry.set_tool_policy(&observed.id, "tool_0", ToolPolicy::AutoApprove);
++        assert!(block_on(registry.dispatch(&observed.id, "tool_0", Value::Null)).is_ok());
++        assert_eq!(observed.invocations.load(Ordering::SeqCst), 1);
++    }
++}
++
++#[test]
++fn manifest_builtin_approvals_remain_unpinned() {
++    use super::testing::{take_fingerprint_count, CountingConnector};
++    use std::sync::atomic::Ordering;
++    let observed = CountingConnector::new("local-catalog", 1);
++    let registry = ToolRegistry::new();
++    let calls = observed.retrievals.clone();
++    registry.register(observed);
++    registry.always_allow("local-catalog", "tool_0");
++    calls.store(0, Ordering::SeqCst);
++    take_fingerprint_count();
++    let manifest = registry.get_manifest("local-catalog").unwrap();
++    assert_eq!(manifest.tools[0].policy, ToolPolicy::AutoApprove);
++    assert_eq!(manifest.always_allowed, ["tool_0"]);
++    assert_eq!(calls.load(Ordering::SeqCst), 1);
++    assert_eq!(take_fingerprint_count(), 0);
++    assert!(registry.state_snapshot().approved_tools["local-catalog"].is_empty());
++}
++
++#[test]
++fn manifest_values_and_first_sight_writes_match_live_policy_evaluation() {
++    for (approvals, always, legacy) in [
++        (0, false, false),
++        (3, false, false),
++        (3, true, false),
++        (3, false, true),
++    ] {
++        let (snapshot, observed, snapshot_host) = catalog_registry(5, approvals, always, legacy);
++        let (live, _, live_host) = catalog_registry(5, approvals, always, legacy);
++        let mut tools = observed.catalog.read().unwrap().clone();
++        for tool in &mut tools {
++            tool.policy = live.get_tool_policy(&observed.id, &tool.name);
++        }
++        let allowed = tools
++            .iter()
++            .filter(|tool| live.is_always_allowed(&observed.id, &tool.name))
++            .map(|tool| tool.name.clone())
++            .collect::<Vec<_>>();
++        let expected = ConnectorManifest {
++            tools,
++            always_allowed: allowed,
++            id: observed.id.clone(),
++            display_name: observed.id.clone(),
++            description: Some("Counted catalog".into()),
++            version: "1.0.0".into(),
++            icon: None,
++            auth: super::super::auth::AuthMechanism::None,
++            capabilities: Capabilities {
++                credentials: false,
++                session: false,
++            },
++            enabled: true,
++            readiness: Readiness::Ready,
++            activity: None,
++            status: ConnectorStatus::Ready,
++        };
++        assert_eq!(
++            json!(snapshot.get_manifest(&observed.id).unwrap()),
++            json!(expected)
++        );
++        assert_eq!(
++            json!(*snapshot_host.0.lock().unwrap()),
++            json!(*live_host.0.lock().unwrap())
++        );
++        assert_eq!(
++            json!(snapshot.state_snapshot()),
++            json!(live.state_snapshot())
++        );
++        // A restart must compare the saved first-sight pins, never silently replace them.
++        if legacy {
++            let restarted = ToolRegistry::new();
++            let changed = super::testing::CountingConnector::new(&observed.id, 5);
++            changed.catalog.write().unwrap()[0]
++                .description
++                .push_str(" Changed after restart");
++            restarted.register(changed);
++            restarted.set_state(snapshot.state_snapshot());
++            assert_eq!(
++                restarted.get_manifest(&observed.id).unwrap().tools[0].policy,
++                ToolPolicy::Ask
++            );
++        }
++    }
++}
++
++#[test]
++fn manifest_duplicate_names_keep_the_first_definition_for_approval_checks() {
++    for (always, legacy) in [(false, false), (true, false), (false, true)] {
++        let (registry, observed, host) = catalog_registry(2, 1, always, legacy);
++        // Live policy lookups choose the first matching name, even if a server
++        // supplies another definition with that name and different metadata.
++        observed.catalog.write().unwrap()[1].name = "tool_0".into();
++        let manifest = registry.get_manifest(&observed.id).unwrap();
++        assert!(manifest
++            .tools
++            .iter()
++            .all(|tool| tool.policy == ToolPolicy::AutoApprove));
++        assert_eq!(
++            manifest.always_allowed,
++            if always {
++                vec!["tool_0", "tool_0"]
++            } else {
++                vec![]
++            }
++        );
++        assert_eq!(host.0.lock().unwrap().len(), usize::from(legacy));
++        assert_eq!(
++            registry.state_snapshot().approved_tools[&observed.id]["tool_0"],
++            observed.catalog.read().unwrap()[0].fingerprint()
++        );
++    }
++}
++
++#[test]
++#[ignore = "manual repeated catalog benchmark; emits raw operation counts and nanosecond samples"]
++fn manifest_catalog_benchmark() {
++    use std::sync::atomic::Ordering;
++    use std::time::Instant;
++    // Nine independent timed batches expose variability. Small catalogs use more
++    // iterations to amortize timer overhead; baseline and candidate use the same batches.
++    println!("registry_bench,tools,approvals,always,sample,iterations,total_ns,retrievals,fingerprints,rows_cloned");
++    for (count, iterations) in [(10, 20), (100, 3), (1000, 1)] {
++        for (approvals, always) in [
++            (0, false),
++            (count / 10, false),
++            (count, false),
++            (count, true),
++        ] {
++            let (registry, observed, _) = catalog_registry(count, approvals, always, false);
++            std::hint::black_box(registry.get_manifest(&observed.id).unwrap());
++            observed.retrievals.store(0, Ordering::SeqCst);
++            super::testing::take_fingerprint_count();
++            for sample in 0..9 {
++                let start = Instant::now();
++                for _ in 0..iterations {
++                    std::hint::black_box(registry.get_manifest(&observed.id).unwrap());
++                }
++                let elapsed = start.elapsed().as_nanos();
++                let retrievals = observed.retrievals.swap(0, Ordering::SeqCst);
++                let fingerprints = super::testing::take_fingerprint_count();
++                println!("registry_bench,{count},{approvals},{always},{sample},{iterations},{elapsed},{retrievals},{fingerprints},{}", retrievals * count);
++            }
++        }
++    }
++}
++
+ #[test]
+ fn a_conversation_that_read_mail_stays_gated_after_a_restart() {
+     let mail_and_browser = || {
+diff --git a/webview/bridges/connectors.ts b/webview/bridges/connectors.ts
+index 6da40d9..9374b66 100644
+--- a/webview/bridges/connectors.ts
++++ b/webview/bridges/connectors.ts
+@@ -271,15 +271,11 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
+ 
+   let manifests: ConnectorManifest[] = [];
+   let desktopFeatureFlags = { experimentalConnectors: false };
+-  let builtinTools: NamespacedTool[] = [];
+   let nativeTools: NamespacedTool[] = [];
+   let availableTools: NamespacedTool[] = [];
+   let initPromise: Promise<void> | null = null;
+-
+-  function refreshToolLists(): void {
+-    nativeTools = [...namespaceTools(manifests.filter((c) => c.enabled !== false)), ...builtinTools];
+-    availableTools = [...namespaceTools(manifests.filter(isConnectorReady)), ...builtinTools];
+-  }
++  let refreshPromise: Promise<ConnectorManifest[]> | null = null;
++  let refreshPending = false;
+ 
+   function emitToolsChanged(): void {
+     const detail: ToolsChangedDetail = {
+@@ -312,25 +308,60 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
+     };
+   }
+ 
+-  async function loadRegistry(): Promise<ConnectorManifest[]> {
+-    if (isTauri()) {
+-      const registry = await tauriInvoke<ConnectorManifest[]>('get_tool_registry');
+-      desktopFeatureFlags = await tauriInvoke<{ experimentalConnectors: boolean }>('get_desktop_feature_flags')
+-        .catch(() => ({ experimentalConnectors: false }));
+-      manifests = registry.map(describeManifest);
+-      const builtins = await tauriInvoke<ToolDefinition[]>('get_builtin_tools');
+-      builtinTools = builtins.map((tool) => {
+-        const { connectorId, toolName } = parseNamespaced(tool.name);
+-        return { ...tool, connector_id: connectorId, tool_name: toolName };
+-      });
+-    } else {
+-      builtinTools = [];
+-      const gatewayManifests = await gatewayFetch<ConnectorManifest[]>('/registry');
+-      manifests = (gatewayManifests || [BROWSER_ONLY_MANIFEST]).map(describeManifest);
++  function loadRegistry(): Promise<ConnectorManifest[]> {
++    if (refreshPromise) {
++      refreshPending = true;
++      return refreshPromise;
+     }
+-    refreshToolLists();
+-    emitToolsChanged();
+-    return manifests;
++    refreshPromise = (async () => {
++      try {
++        do {
++          refreshPending = false;
++          const account = window.__lumoAccountIdentity?.resolve?.().userId ?? null;
++          try {
++            let nextManifests: ConnectorManifest[];
++            let nextBuiltins: NamespacedTool[] = [];
++            let nextFlags = desktopFeatureFlags;
++            if (isTauri()) {
++              const registry = await tauriInvoke<ConnectorManifest[]>('get_tool_registry');
++              nextFlags = await tauriInvoke<{ experimentalConnectors: boolean }>('get_desktop_feature_flags')
++                .catch(() => ({ experimentalConnectors: false }));
++              nextManifests = registry.map(describeManifest);
++              const builtins = await tauriInvoke<ToolDefinition[]>('get_builtin_tools');
++              nextBuiltins = builtins.map((tool) => {
++                const { connectorId, toolName } = parseNamespaced(tool.name);
++                return { ...tool, connector_id: connectorId, tool_name: toolName };
++              });
++            } else {
++              const registry = await gatewayFetch<ConnectorManifest[]>('/registry');
++              nextManifests = (registry || [BROWSER_ONLY_MANIFEST]).map(describeManifest);
++            }
++            if (account !== (window.__lumoAccountIdentity?.resolve?.().userId ?? null)) {
++              refreshPending = true;
++            }
++            // Do not expose partial or invalidated results while a fresh pass is due.
++            if (refreshPending) continue;
++            const nextNativeTools = [...namespaceTools(nextManifests.filter((c) => c.enabled !== false)), ...nextBuiltins];
++            const nextAvailableTools = [...namespaceTools(nextManifests.filter(isConnectorReady)), ...nextBuiltins];
++            manifests = nextManifests;
++            desktopFeatureFlags = nextFlags;
++            nativeTools = nextNativeTools;
++            availableTools = nextAvailableTools;
++            emitToolsChanged();
++          } catch (err) {
++            if (account !== (window.__lumoAccountIdentity?.resolve?.().userId ?? null)) {
++              refreshPending = true;
++            }
++            if (!refreshPending) throw err;
++          }
++        } while (refreshPending);
++        return manifests;
++      } finally {
++        // Clear before settling so a caller at completion can start another pass.
++        refreshPromise = null;
++      }
++    })();
++    return refreshPromise;
+   }
+ 
+   async function init(): Promise<void> {
+diff --git a/webview/pages/settings/index.js b/webview/pages/settings/index.js
+index 0258275..ce10ef6 100644
+--- a/webview/pages/settings/index.js
++++ b/webview/pages/settings/index.js
+@@ -387,6 +387,10 @@ import {
+     let connectorSearchQuery = '';
+     let recordingShortcut = false;
+     let resetInProgress = false;
++    let refreshPromise = null;
++    let refreshPending = false;
++    let accountStateVersion = 0;
++    let connectorsSignedIn = true;
+ 
+     const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
+     const META_MODIFIER = navigator.userAgent.toLowerCase().includes('mac') ? 'Cmd' : 'Super';
+@@ -1186,50 +1190,79 @@ import {
+ 
+     async function loadAppSettings() {
+         try {
+-            appSettings = await invoke('get_app_settings');
++            return await invoke('get_app_settings');
+         } catch (e) {
+             console.error('get_app_settings failed', e);
+-            appSettings = {};
++            return {};
+         }
+-        filesystemRoots = [...(appSettings.filesystem_allowed_roots || [])];
+-        filesystemWriteEnabled = Boolean(appSettings.filesystem_write_enabled);
+-        bashEnabled = Boolean(appSettings.bash_enabled);
+     }
+ 
+-    async function refreshData() {
+-        // A failing command must not abort init (which would leave the whole
+-        // page unresponsive). Degrade to empty + surface the error instead.
+-        loadError = null;
+-        await loadAppSettings();
+-        try {
+-            desktopFeatureFlags = await invoke('get_desktop_feature_flags');
+-        } catch (e) {
+-            desktopFeatureFlags = { experimentalConnectors: false };
+-            console.error('get_desktop_feature_flags failed', e);
++    function refreshData() {
++        if (refreshPromise) {
++            refreshPending = true;
++            return refreshPromise;
+         }
+-        try {
+-            manifests = await invoke('get_tool_registry');
+-        } catch (e) {
+-            manifests = [];
+-            loadError = `Failed to load connectors: ${e}`;
+-            console.error('get_tool_registry failed', e);
+-        }
+-        try {
+-            mcpServers = await invoke('list_mcp_servers');
+-        } catch (e) {
+-            mcpServers = [];
+-            loadError = `Failed to load MCP servers (a saved server config may be invalid): ${e}`;
+-            console.error('list_mcp_servers failed', e);
+-        }
+-        try {
+-            secureStorageAvailable = await invoke('is_secure_storage_available');
+-        } catch (e) {
+-            // Assume available: a failed check must not produce a banner claiming the
+-            // user's working keyring is broken.
+-            secureStorageAvailable = true;
+-            console.error('is_secure_storage_available failed', e);
+-        }
+-        renderConnectorList();
++        if (!connectorsSignedIn) return Promise.resolve();
++        refreshPromise = (async () => {
++            try {
++                do {
++                    refreshPending = false;
++                    if (!connectorsSignedIn) continue;
++                    const accountVersion = accountStateVersion;
++                    // Gather a whole pass locally, retaining each command's fallback.
++                    let nextError = null;
++                    const nextSettings = await loadAppSettings();
++                    let nextFlags;
++                    try {
++                        nextFlags = await invoke('get_desktop_feature_flags');
++                    } catch (e) {
++                        nextFlags = { experimentalConnectors: false };
++                        console.error('get_desktop_feature_flags failed', e);
++                    }
++                    let nextManifests;
++                    try {
++                        nextManifests = await invoke('get_tool_registry');
++                    } catch (e) {
++                        nextManifests = [];
++                        nextError = `Failed to load connectors: ${e}`;
++                        console.error('get_tool_registry failed', e);
++                    }
++                    let nextServers;
++                    try {
++                        nextServers = await invoke('list_mcp_servers');
++                    } catch (e) {
++                        nextServers = [];
++                        nextError = `Failed to load MCP servers (a saved server config may be invalid): ${e}`;
++                        console.error('list_mcp_servers failed', e);
++                    }
++                    let nextStorage;
++                    try {
++                        nextStorage = await invoke('is_secure_storage_available');
++                    } catch (e) {
++                        // Do not claim the keyring is broken when its check failed.
++                        nextStorage = true;
++                        console.error('is_secure_storage_available failed', e);
++                    }
++                    if (refreshPending || accountVersion !== accountStateVersion || !connectorsSignedIn) continue;
++                    const nextRoots = [...(nextSettings.filesystem_allowed_roots || [])];
++                    const nextWriteEnabled = Boolean(nextSettings.filesystem_write_enabled);
++                    const nextBashEnabled = Boolean(nextSettings.bash_enabled);
++                    appSettings = nextSettings;
++                    filesystemRoots = nextRoots;
++                    filesystemWriteEnabled = nextWriteEnabled;
++                    bashEnabled = nextBashEnabled;
++                    desktopFeatureFlags = nextFlags;
++                    manifests = nextManifests;
++                    mcpServers = nextServers;
++                    loadError = nextError;
++                    secureStorageAvailable = nextStorage;
++                    renderConnectorList();
++                } while (refreshPending);
++            } finally {
++                refreshPromise = null;
++            }
++        })();
++        return refreshPromise;
+     }
+ 
+     function openConnectorModal(id) {
+@@ -2497,6 +2530,10 @@ import {
+     }
+ 
+     async function applySignedInState() {
++        const version = ++accountStateVersion;
++        // An account announcement invalidates active work before the check awaits.
++        connectorsSignedIn = false;
++        if (refreshPromise) refreshPending = true;
+         let signedIn = true;
+         let resetAllowed = false;
+         try {
+@@ -2506,6 +2543,13 @@ import {
+             // Defaults to signed in so a failed check cannot hide a working page.
+             console.error('is_account_signed_in failed', e);
+         }
++        if (version !== accountStateVersion) return false;
++        connectorsSignedIn = signedIn;
++        if (!signedIn) {
++            manifests = [];
++            mcpServers = [];
++            loadError = null;
++        }
+ 
+         const nav = document.querySelector('.nav-item[data-tab="connectors"]');
+         nav.disabled = !signedIn;
+@@ -2543,7 +2587,10 @@ import {
+         };
+ 
+         const signedIn = await applySignedInState();
+-        await loadAppSettings();
++        appSettings = await loadAppSettings();
++        filesystemRoots = [...(appSettings.filesystem_allowed_roots || [])];
++        filesystemWriteEnabled = Boolean(appSettings.filesystem_write_enabled);
++        bashEnabled = Boolean(appSettings.bash_enabled);
+ 
+         document.getElementById('current-shortcut').textContent = appSettings.search_shortcut || '';
+         document.getElementById('launch-startup').checked = Boolean(appSettings.launch_at_startup);
