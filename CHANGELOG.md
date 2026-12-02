@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0] - 2026-12-02
+
+### Added
+
+- **Both flavors:** Include upstream's native PDF export on Linux.
+
+### Changed
+
+- Update both flavors from Proton Lumo Desktop 0.5.9 to 0.5.11, with refreshed offline dependency sources.
+- Adapt the shared and extended patches to the updated desktop code while preserving sandbox permissions, single-instance routing, and extended features.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

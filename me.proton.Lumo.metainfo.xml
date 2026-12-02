@@ -14,6 +14,7 @@
   <url type="homepage">https://proton.me/lumo</url>
   <url type="bugtracker">https://github.com/ProtonLumo/lumo-desktop/issues</url>
   <releases>
+    <release version="0.5.11" date="2026-12-01"/>
     <release version="0.5.9" date="2026-11-17"/>
   </releases>
   <content_rating type="oars-1.1"/>

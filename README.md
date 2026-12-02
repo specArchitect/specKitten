@@ -45,11 +45,11 @@ Set up [Flatpak and Flathub](https://flathub.org/setup), then open a terminal in
 the bundle's folder:
 
 ```bash
-flatpak install --user ./Lumo-0.5.9-extended-0.9.0.flatpak
+flatpak install --user ./Lumo-0.5.11-extended-0.10.0.flatpak
 flatpak run --branch=extended me.proton.Lumo
 ```
 
-For Vanilla, install `Lumo-0.5.9-vanilla-0.8.0.flatpak` instead and launch with
+For Vanilla, install `Lumo-0.5.11-vanilla-0.10.0.flatpak` instead and launch with
 `flatpak run --branch=main me.proton.Lumo`. Older Vanilla installations do not
 switch channels automatically. Both flavors share app data, not separate profiles.
 

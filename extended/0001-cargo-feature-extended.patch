@@ -1,6 +1,6 @@
 --- a/src-tauri/Cargo.toml
 +++ b/src-tauri/Cargo.toml
-@@ -66,6 +66,12 @@
+@@ -69,6 +69,12 @@
  
  [features]
  test-utils = []
@@ -10,6 +10,6 @@
 +# tauri/dynamic-acl: runtime capability registration for the secondary
 +# window (Window > New Window) — upstream gates add_capability on it.
 +extended = [ "tauri/dynamic-acl" ]
+ # Explicit opt-in: automation is absent from ordinary application builds.
+ e2e-webdriver = ["dep:tauri-plugin-wdio-webdriver", "dep:tauri-plugin-wdio", "tauri/dynamic-acl"]
  
- [lints.rust]
- # objc 0.2's macros check a `cargo-clippy` feature that current rustc does not know.

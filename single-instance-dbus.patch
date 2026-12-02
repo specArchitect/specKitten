@@ -1,24 +1,24 @@
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
-@@ -76,11 +76,16 @@
-         // Must be registered before any other plugin: it intercepts a second launch and
-         // forwards its arguments to the running instance, which is how Linux and Windows
-         // deliver deep links.
--        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
--            if let Err(e) = main_window::show(app) {
--                warn!("failed to show main window on second launch: {e}");
--            }
--        }))
-+        .plugin(
-+            tauri_plugin_single_instance::Builder::new()
-+                .dbus_id("me.proton.Lumo")
-+                .callback(|app, _argv, _cwd| {
-+                    if let Err(e) = main_window::show(app) {
-+                        warn!("failed to show main window on second launch: {e}");
-+                    }
-+                })
-+                .build(),
-+        )
-         .plugin(
-             tauri_plugin_log::Builder::new()
-                 .max_file_size(5_000_000)
+@@ -22,11 +22,16 @@
+     // deliver deep links. A test binary must never forward its launch to an ordinary
+     // running Lumo, so the e2e-webdriver build leaves it out.
+     #[cfg(not(feature = "e2e-webdriver"))]
+-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+-        if let Err(e) = main_window::show(app) {
+-            warn!("failed to show main window on second launch: {e}");
+-        }
+-    }));
++    let builder = builder.plugin(
++        tauri_plugin_single_instance::Builder::new()
++            .dbus_id("me.proton.Lumo")
++            .callback(|app, _argv, _cwd| {
++                if let Err(e) = main_window::show(app) {
++                    warn!("failed to show main window on second launch: {e}");
++                }
++            })
++            .build(),
++    );
+     let builder = builder.plugin(
+         tauri_plugin_log::Builder::new()
+             .max_file_size(5_000_000)

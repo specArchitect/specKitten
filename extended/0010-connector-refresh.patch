@@ -1,16 +1,16 @@
 diff --git a/scripts/connector-builtins.test.mjs b/scripts/connector-builtins.test.mjs
-index 504ad5e..18d80c8 100644
+index afe2438..2aecca1 100644
 --- a/scripts/connector-builtins.test.mjs
 +++ b/scripts/connector-builtins.test.mjs
-@@ -25,24 +25,31 @@ const browser = {
-     tools: [{ name: 'fetch' }],
- };
+@@ -55,24 +55,27 @@
+     },
+ ]);
  
--async function bridge({ desktop = true, signedIn = true, invokeError } = {}) {
-+async function bridge({ desktop = true, signedIn = true, invokeError, nativeInvoke, identity, gateway } = {}) {
+-async function bridge({ desktop = true, signedIn = true, invokeError, connectors = [] } = {}) {
++async function bridge({ desktop = true, signedIn = true, invokeError, connectors = [], nativeInvoke, identity, gateway } = {}) {
      const calls = [];
      const events = [];
-+    const listeners = new Map();
+     const listeners = new Map();
      let enabled = true;
      const window = {
 -        __lumoAccountIdentity: { resolve: () => ({ userId: 'account-1' }) },
@@ -19,47 +19,40 @@ index 504ad5e..18d80c8 100644
      };
      if (desktop)
          window.__TAURI_INTERNALS__ = {
-+            event: { listen: async (name, callback) => {
-+                assert.equal(listeners.has(name), false, `duplicate subscription: ${name}`);
-+                listeners.set(name, callback);
-+            } },
+             event: {
+                 listen: async (name, callback) => {
++                    assert.equal(listeners.has(name), false, `duplicate subscription: ${name}`);
+                     listeners.set(name, callback);
+                 },
+             },
              invoke: async (command, args) => {
                  calls.push({ command, args });
 +                if (nativeInvoke) return nativeInvoke(command, args);
 +                if (command === 'get_desktop_feature_flags') return { experimentalConnectors: false };
                  if (command === 'get_tool_registry')
-                     return signedIn ? [{ ...browser, enabled }] : [];
+                     return signedIn ? [{ ...browser, enabled }, ...connectors] : [];
                  if (command === 'get_builtin_tools') return signedIn ? [reader] : [];
-                 if (command === 'invoke_tool') {
-                     if (invokeError) throw invokeError;
--                    return 'saved page';
-+                    return { value: 'saved page' };
-                 }
-                 throw new Error(`Unexpected command: ${command}`);
-             },
-@@ -50,8 +57,9 @@ async function bridge({ desktop = true, signedIn = true, invokeError } = {}) {
-     vm.runInNewContext(source, {
-         window,
+@@ -90,7 +93,7 @@
          console,
-+        navigator: { userAgent: 'Linux' },
+         navigator: { userAgent: '' },
          TextEncoder,
--        fetch: async () => ({ ok: true, json: async () => [] }),
-+        fetch: gateway || (async () => ({ ok: true, json: async () => [] })),
+-        fetch: async () => ({ ok: true, json: async () => (desktop ? [] : connectors) }),
++        fetch: gateway || (async () => ({ ok: true, json: async () => (desktop ? [] : connectors) })),
          CustomEvent: class {
              constructor(type, options) {
                  this.type = type;
-@@ -64,6 +72,8 @@ async function bridge({ desktop = true, signedIn = true, invokeError } = {}) {
+@@ -103,6 +106,8 @@
          window,
          calls,
          events,
 +        listeners,
 +        notice: (name = 'connector:changed', payload = {}) => listeners.get(name)({ payload }),
+         emit: (name, payload) => listeners.get(name)?.({ payload }),
          disableBrowser: async () => {
              enabled = false;
-             await window.LumoConnectors.loadRegistry();
-@@ -124,3 +134,313 @@ test('normal web does not acquire a native builtin or call desktop IPC', async (
-     assert.equal(window.LumoConnectors.getOpenAITools().length, 0);
-     assert.equal(calls.length, 0);
+@@ -396,3 +401,434 @@
+         ],
+     );
  });
 +
 +function deferred() {
@@ -74,10 +67,11 @@ index 504ad5e..18d80c8 100644
 +    let held = false;
 +    let version = 0;
 +    let account = 'account-1';
++    let connectors = [];
 +    const pending = [];
 +    let maxPending = 0;
 +    const value = (command) => {
-+        if (command === 'get_tool_registry') return account ? [{ ...browser, display_name: `pass-${version}` }] : [];
++        if (command === 'get_tool_registry') return account ? [{ ...browser, display_name: `pass-${version}` }, ...connectors] : [];
 +        if (command === 'get_desktop_feature_flags') return { experimentalConnectors: version > 0 };
 +        if (command === 'get_builtin_tools') return account ? [{ ...reader, description: `pass-${version}` }] : [];
 +        if (command === 'respond_tool_approval') return;
@@ -88,6 +82,7 @@ index 504ad5e..18d80c8 100644
 +        get maxPending() { return maxPending; },
 +        identity: () => account,
 +        account: (next) => { account = next; },
++        catalog: (next) => { connectors = next; },
 +        hold: (nextVersion = 1) => { held = true; version = nextVersion; },
 +        invoke: (command, args) => {
 +            if (!held || command === 'respond_tool_approval') return Promise.resolve(value(command));
@@ -142,7 +137,7 @@ index 504ad5e..18d80c8 100644
 +    assert.equal(refreshes, 2);
 +    assert.equal(view.calls.length, 6);
 +    assert.equal(view.native.maxPending, 1);
-+    assert.equal(view.listeners.size, 4);
++    assert.equal(view.listeners.size, 5);
 +    assert.deepEqual(view.events.map((e) => e.type), ['lumo:connectors-ready', 'lumo:tools-changed']);
 +    assert.equal(view.events[0].detail, view.events[1].detail);
 +    assert.equal(view.api.getManifests()[0].display_name, 'pass-1');
@@ -340,10 +335,11 @@ index 504ad5e..18d80c8 100644
 +    await independent;
 +    assert.equal(right.api.getManifests()[0].display_name, 'pass-1');
 +    assert.equal(left.api.getManifests()[0].display_name, 'pass-0');
-+    right.notice('tool:approval_request', { request_id: 'approval', connector_id: 'browser', tool_name: 'fetch', input: {} });
-+    right.notice('tool:approval_resolved', { request_id: 'approval', approved: true });
++    right.notice('tool:approval_request', { request_id: 'approval', connector_id: 'browser', tool_name: 'fetch', input: {}, conversation_id: 'conversation-1' });
++    right.notice('tool:approval_resolved', { request_id: 'approval', approved: true, conversation_id: 'conversation-1' });
 +    await right.api.respondToolApproval('approval', true);
 +    assert.deepEqual(right.events.slice(-2).map((e) => e.type), ['lumo:tool-approval-request', 'lumo:tool-approval-resolved']);
++    assert.ok(right.events.slice(-2).every((e) => e.detail.conversationId === 'conversation-1'));
 +    await left.native.drain();
 +    await blocked;
 +});
@@ -371,11 +367,129 @@ index 504ad5e..18d80c8 100644
 +    assert.equal(requests, 3); // Initial fetch, active pass, pending pass.
 +    assert.equal(view.calls.length, 0);
 +});
++
++function refreshConnector(revision, description = `Snapshot summary ${revision}.`) {
++    return service('mcp-refresh', `Refresh ${revision}`, [
++        { name: `read_${revision}`, description: filler.repeat(10), input_schema: { type: 'object' }, read_only: true },
++        { name: `write_${revision}`, description: 'Update the service.', input_schema: { type: 'object' }, read_only: false },
++    ], description);
++}
++
++test('a refresh burst publishes advertisements, search and builtins with the final manifest snapshot', async () => {
++    const view = await refreshBridge();
++    const before = view.api.getManifests();
++    const advertisedBefore = view.api.getOpenAITools();
++    view.native.catalog([refreshConnector('obsolete')]);
++    const first = view.api.loadRegistry();
++    await turn();
++    view.native.release('get_tool_registry');
++    await turn();
++    view.native.release('get_desktop_feature_flags');
++    await turn();
++    assert.equal(view.api.getManifests(), before);
++    assert.equal(view.api.getOpenAITools(), advertisedBefore);
++    const joined = view.notice();
++    view.native.catalog([refreshConnector('current')]);
++    await view.native.drain();
++    await Promise.all([first, joined]);
++
++    assert.deepEqual(advertised(view.window), [
++        'browser__fetch', 'tool_results__read', 'tool_search__search_tools', 'tool_search__call_tool',
++    ]);
++    assert.equal(view.events.length, 2);
++    assert.ok(view.events.every((event) => event.detail.openaiTools === view.api.getOpenAITools()));
++    const catalog = view.api.getOpenAITools().find((tool) => tool.function.name === 'tool_search__search_tools').function.description;
++    assert.match(catalog, /Refresh current/);
++    assert.match(catalog, /Snapshot summary current\./);
++    assert.doesNotMatch(catalog, /obsolete/);
++    const found = JSON.parse((await call(view.window, 'tool_search__search_tools', { connector: 'mcp-refresh' })).content);
++    assert.deepEqual(found.tools.map((tool) => tool.name), ['mcp-refresh__read_current', 'mcp-refresh__write_current']);
++    assert.equal(view.api.getAvailableTools().find((tool) => tool.name === reader.name).description, 'pass-1');
++
++    // Drop below the deferral threshold: old search calls still work, but see no removed tools.
++    view.native.catalog([]);
++    const removed = view.notice();
++    await view.native.drain();
++    await removed;
++    assert.deepEqual(advertised(view.window), ['browser__fetch', 'tool_results__read']);
++    const gone = JSON.parse((await call(view.window, 'tool_search__search_tools', { connector: 'mcp-refresh' })).content);
++    assert.deepEqual(gone.tools, []);
++});
++
++for (const account of [null, 'account-2']) {
++    test(`account change to ${account} also rejects obsolete deferred advertisements and search results`, async () => {
++        const view = await refreshBridge();
++        view.native.catalog([refreshConnector('obsolete')]);
++        const initial = view.api.loadRegistry();
++        await view.native.drain();
++        await initial;
++        view.events.length = 0;
++        const completion = view.api.loadRegistry();
++        await turn();
++        view.native.release('get_tool_registry');
++        await turn();
++        view.native.release('get_desktop_feature_flags');
++        await turn();
++        view.native.account(account);
++        view.native.catalog([refreshConnector('other')]);
++        await view.native.drain();
++        await completion;
++
++        assert.ok(view.events.every((event) => event.detail.manifests.every((manifest) => manifest.display_name !== 'Refresh obsolete')));
++        assert.ok(view.events.every((event) => event.detail.openaiTools === view.api.getOpenAITools()));
++        const found = JSON.parse((await call(view.window, 'tool_search__search_tools', { connector: 'mcp-refresh' })).content);
++        assert.deepEqual(found.tools.map((tool) => tool.name), account ? ['mcp-refresh__read_other', 'mcp-refresh__write_other'] : []);
++        if (account) {
++            const catalog = view.api.getOpenAITools().find((tool) => tool.function.name === 'tool_search__search_tools').function.description;
++            assert.match(catalog, /Refresh other/);
++            assert.doesNotMatch(catalog, /obsolete/);
++            assert.ok(advertised(view.window).includes(reader.name));
++        } else {
++            assert.deepEqual(advertised(view.window), []);
++            assert.equal(view.api.getAvailableTools().length, 0);
++        }
++    });
++}
++
++test('advertisement assembly failure preserves the whole snapshot and a later notice recovers', async () => {
++    const view = await refreshBridge();
++    const before = {
++        manifests: view.api.getManifests(),
++        native: view.api.getNativeTools(),
++        available: view.api.getAvailableTools(),
++        advertised: view.api.getOpenAITools(),
++        catalog: JSON.stringify(view.api.getCatalog()),
++    };
++    // Valid tools reach the deferred catalog builder, whose invalid summary then fails.
++    view.native.catalog([refreshConnector('broken', 42)]);
++    const failed = Promise.allSettled([view.api.loadRegistry()]);
++    await view.native.drain();
++    assert.equal((await failed)[0].status, 'rejected');
++    assert.equal(view.api.getManifests(), before.manifests);
++    assert.equal(view.api.getNativeTools(), before.native);
++    assert.equal(view.api.getAvailableTools(), before.available);
++    assert.equal(view.api.getOpenAITools(), before.advertised);
++    assert.equal(JSON.stringify(view.api.getCatalog()), before.catalog);
++    assert.equal(view.events.length, 0);
++    const absent = JSON.parse((await call(view.window, 'tool_search__search_tools', { connector: 'mcp-refresh' })).content);
++    assert.deepEqual(absent.tools, []);
++
++    view.native.catalog([refreshConnector('recovered')]);
++    const retry = view.notice();
++    await view.native.drain();
++    await retry;
++    assert.equal(view.events.length, 2);
++    const catalog = view.api.getOpenAITools().find((tool) => tool.function.name === 'tool_search__search_tools').function.description;
++    assert.match(catalog, /Refresh recovered/);
++    assert.ok(advertised(view.window).includes(reader.name));
++    const found = JSON.parse((await call(view.window, 'tool_search__search_tools', { connector: 'mcp-refresh' })).content);
++    assert.deepEqual(found.tools.map((tool) => tool.name), ['mcp-refresh__read_recovered', 'mcp-refresh__write_recovered']);
++});
 diff --git a/scripts/connector-connection.test.mjs b/scripts/connector-connection.test.mjs
 index a474d1a..83d6dfe 100644
 --- a/scripts/connector-connection.test.mjs
 +++ b/scripts/connector-connection.test.mjs
-@@ -5,7 +5,7 @@ import vm from 'node:vm';
+@@ -5,7 +5,7 @@
  import { randomUUID } from 'node:crypto';
  
  const source = readFileSync(new URL('../webview/pages/settings/index.js', import.meta.url), 'utf8');
@@ -384,7 +498,7 @@ index a474d1a..83d6dfe 100644
      const elements = new Map();
      const context = vm.createContext({
          activeConnectorId: 'mcp-example',
-@@ -15,7 +15,7 @@ function connectionUI(invoke) {
+@@ -15,7 +15,7 @@
          MCP_CATALOG: { 'mcp-example': { auth: 'none', server_id: 'example', name: 'Example', url: 'http://localhost/mcp' } },
          window: { __TAURI_INTERNALS__: { invoke } },
          setModalMsg() {},
@@ -393,7 +507,7 @@ index a474d1a..83d6dfe 100644
          openConnectorModal() {},
          document: {
              getElementById(id) {
-@@ -116,3 +116,346 @@ test('Cancel connection remains available across refreshes and cancels the backe
+@@ -116,3 +116,346 @@
      assert.equal(attemptIds[0], attemptIds[1]);
      assert.equal(ui.button.disabled, false);
  });
@@ -741,10 +855,10 @@ index a474d1a..83d6dfe 100644
 +    assert.equal(refresh.renders.length, 1);
 +});
 diff --git a/src-tauri/src/tools/registry.rs b/src-tauri/src/tools/registry.rs
-index ecd8cf2..0066675 100644
+index f91c296..3dd5951 100644
 --- a/src-tauri/src/tools/registry.rs
 +++ b/src-tauri/src/tools/registry.rs
-@@ -262,6 +262,17 @@ impl ToolRegistry {
+@@ -255,12 +255,21 @@
  
      /// Whether [`always_allow`](Self::always_allow) holds: chosen, and the tool unchanged since.
      pub fn is_always_allowed(&self, connector_id: &str, tool_name: &str) -> bool {
@@ -759,23 +873,25 @@ index ecd8cf2..0066675 100644
 +        tool_name: &str,
 +        current: impl FnOnce() -> Option<String>,
 +    ) -> bool {
-         let Some(pinned) = self
-             .state
+         self.state
              .read()
-@@ -273,8 +284,7 @@ impl ToolRegistry {
-         else {
-             return false;
-         };
--        self.pinnable(connector_id, tool_name)
--            .is_none_or(|current| current == pinned)
-+        current().is_none_or(|current| current == pinned)
+             .expect("state lock poisoned")
+-            .is_always_allowed(connector_id, tool_name, || {
+-                self.pinnable(connector_id, tool_name)
+-            })
++            .is_always_allowed(connector_id, tool_name, current)
      }
  
      /// The fingerprint to pin an approval to: MCP tools only, whose servers can change them
-@@ -312,6 +322,17 @@ impl ToolRegistry {
-     /// pin is saved at once: re-pinning on every launch would carry the approval over to
-     /// whatever the server says next.
+@@ -296,11 +305,22 @@
+     /// An auto-approval of an MCP tool counts only while the tool is as it was when the user
+     /// approved it.
      fn saved_tool_policy(&self, connector_id: &str, tool_name: &str) -> Option<ToolPolicy> {
+-        let choice = self.state.read().expect("state lock poisoned").tool_choice(
+-            connector_id,
+-            tool_name,
+-            || self.pinnable(connector_id, tool_name),
+-        );
 +        self.saved_tool_policy_with_fingerprint(connector_id, tool_name, || {
 +            self.pinnable(connector_id, tool_name)
 +        })
@@ -787,19 +903,15 @@ index ecd8cf2..0066675 100644
 +        tool_name: &str,
 +        current: impl FnOnce() -> Option<String>,
 +    ) -> Option<ToolPolicy> {
-         let (saved, pinned) = {
-             let state = self.state.read().expect("state lock poisoned");
-             let saved = state
-@@ -329,7 +350,7 @@ impl ToolRegistry {
-         if saved != ToolPolicy::AutoApprove {
-             return Some(saved);
-         }
--        let Some(current) = self.pinnable(connector_id, tool_name) else {
-+        let Some(current) = current() else {
-             return Some(saved);
-         };
-         match pinned {
-@@ -526,11 +547,26 @@ impl ToolRegistry {
++        let choice = self
++            .state
++            .read()
++            .expect("state lock poisoned")
++            .tool_choice(connector_id, tool_name, current);
+         match choice {
+             Choice::Unset => None,
+             Choice::Stands(policy) => Some(policy),
+@@ -491,11 +511,26 @@
              &activity,
              self.has_ever_succeeded(&descriptor.id),
          );
@@ -827,7 +939,7 @@ index ecd8cf2..0066675 100644
                      tool.policy = policy;
                  }
                  tool
-@@ -538,7 +574,11 @@ impl ToolRegistry {
+@@ -503,7 +538,11 @@
              .collect();
          let always_allowed = tools
              .iter()
@@ -841,10 +953,10 @@ index ecd8cf2..0066675 100644
              .collect();
  
 diff --git a/src-tauri/src/tools/registry/connector.rs b/src-tauri/src/tools/registry/connector.rs
-index 7d2b997..66961f1 100644
+index 43a5628..07b9cc3 100644
 --- a/src-tauri/src/tools/registry/connector.rs
 +++ b/src-tauri/src/tools/registry/connector.rs
-@@ -62,6 +62,8 @@ pub struct ToolDefinition {
+@@ -63,6 +63,8 @@
  impl ToolDefinition {
      /// Hash of what the model and the gate are told about the tool, the policy aside.
      pub(crate) fn fingerprint(&self) -> String {
@@ -854,13 +966,14 @@ index 7d2b997..66961f1 100644
          fn sorted(value: &Value) -> Value {
              match value {
 diff --git a/src-tauri/src/tools/registry/testing.rs b/src-tauri/src/tools/registry/testing.rs
-index b52f722..30746bc 100644
+index 063e5ad..95a8635 100644
 --- a/src-tauri/src/tools/registry/testing.rs
 +++ b/src-tauri/src/tools/registry/testing.rs
-@@ -3,6 +3,80 @@ use crate::tools::auth::AuthMechanism;
+@@ -3,6 +3,80 @@
+ use crate::tools::connectors::{bash, browser, filesystem, luminance, mcp, proton_mail};
  use std::sync::atomic::{AtomicUsize, Ordering};
  use std::sync::Mutex;
- 
++
 +thread_local! {
 +    static FINGERPRINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 +}
@@ -934,18 +1047,19 @@ index b52f722..30746bc 100644
 +        Ok(Value::Null)
 +    }
 +}
-+
+ 
  /// What a test watches after handing its connector to the registry, which owns it from then on.
  #[derive(Default)]
- pub struct FakeState {
 diff --git a/src-tauri/src/tools/registry/tests.rs b/src-tauri/src/tools/registry/tests.rs
-index d45d8f8..6c15a7b 100644
+index 8cb7e9a..cf1eef2 100644
 --- a/src-tauri/src/tools/registry/tests.rs
 +++ b/src-tauri/src/tools/registry/tests.rs
-@@ -341,6 +341,367 @@ fn a_tool_the_connector_does_not_list_asks() {
+@@ -457,6 +457,367 @@
+         registry.get_tool_policy("mcp-undiscovered", "probe"),
+         ToolPolicy::AutoApprove
      );
- }
- 
++}
++
 +#[derive(Default)]
 +struct CatalogHost(Mutex<Vec<ConnectorState>>);
 +
@@ -1305,34 +1419,106 @@ index d45d8f8..6c15a7b 100644
 +            }
 +        }
 +    }
-+}
-+
+ }
+ 
  #[test]
- fn a_conversation_that_read_mail_stays_gated_after_a_restart() {
-     let mail_and_browser = || {
 diff --git a/webview/bridges/connectors.ts b/webview/bridges/connectors.ts
-index 6da40d9..9374b66 100644
+index dbb5135..bfa05cb 100644
 --- a/webview/bridges/connectors.ts
 +++ b/webview/bridges/connectors.ts
-@@ -271,15 +271,11 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
- 
-   let manifests: ConnectorManifest[] = [];
-   let desktopFeatureFlags = { experimentalConnectors: false };
--  let builtinTools: NamespacedTool[] = [];
-   let nativeTools: NamespacedTool[] = [];
-   let availableTools: NamespacedTool[] = [];
+@@ -295,22 +295,28 @@
+   let deferrableTools: NamespacedTool[] = [];
+   let advertisedTools: OpenAITool[] = [];
    let initPromise: Promise<void> | null = null;
--
++  let refreshPromise: Promise<ConnectorManifest[]> | null = null;
++  let refreshPending = false;
+   /** Connectors attached to each scheduled run, by run id, as registered with native. */
+   const runConnectors = new Map<string, { connectors: Set<string>; readOnly: Set<string> }>();
+   const MAX_TRACKED_RUNS = 64;
+ 
+   type ToolSet = { deferrable: NamespacedTool[]; advertised: OpenAITool[] };
+ 
+-  function buildToolSet(available: NamespacedTool[]): ToolSet {
++  function buildToolSet(
++    available: NamespacedTool[],
++    builtins: NamespacedTool[] = builtinTools,
++    registry: ConnectorManifest[] = manifests
++  ): ToolSet {
+     const deferrable = available.filter(
+-      (t) => !ALWAYS_LOADED_CONNECTORS.has(t.connector_id) && !builtinTools.includes(t)
++      (t) => !ALWAYS_LOADED_CONNECTORS.has(t.connector_id) && !builtins.includes(t)
+     );
+     const deferred =
+       isTauri() && JSON.stringify(toOpenAITools(deferrable)).length > DEFERRAL_THRESHOLD_CHARS ? deferrable : [];
+     const loaded = available.filter((t) => !deferred.includes(t));
+     return {
+       deferrable,
+-      advertised: [...toOpenAITools(loaded), ...(deferred.length > 0 ? toolSearchTools(deferred) : [])],
++      advertised: [...toOpenAITools(loaded), ...(deferred.length > 0 ? toolSearchTools(deferred, registry) : [])],
+     };
+   }
+ 
+@@ -329,19 +335,13 @@
+     );
+   }
+ 
 -  function refreshToolLists(): void {
 -    nativeTools = [...namespaceTools(manifests.filter((c) => c.enabled !== false)), ...builtinTools];
 -    availableTools = [...namespaceTools(manifests.filter(isConnectorReady)), ...builtinTools];
+-    ({ deferrable: deferrableTools, advertised: advertisedTools } = buildToolSet(availableTools));
 -  }
-+  let refreshPromise: Promise<ConnectorManifest[]> | null = null;
-+  let refreshPending = false;
+-
+   function isToolSearchTool(name: string): boolean {
+     return isTauri() && (name === SEARCH_TOOL || name === CALL_TOOL);
+   }
  
-   function emitToolsChanged(): void {
-     const detail: ToolsChangedDetail = {
-@@ -312,25 +308,60 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
+-  function connectorSummary(id: string): string {
++  function connectorSummary(id: string, registry: ConnectorManifest[]): string {
+     const preset = [...BUILTIN_CONNECTORS, ...getFeaturedMcpServers(true)].find((entry) => entry.id === id);
+-    const summary = (manifests.find((m) => m.id === id)?.description || preset?.description || '')
++    const summary = (registry.find((m) => m.id === id)?.description || preset?.description || '')
+       .replace(/\s+/g, ' ')
+       .trim();
+     return summary.length > CATALOG_SUMMARY_CHARS ? `${summary.slice(0, CATALOG_SUMMARY_CHARS - 1)}…` : summary;
+@@ -393,7 +393,7 @@
+    * One entry per connector: its name, a one-line summary and as many tool names as its share of
+    * the budget allows. Connectors needing less than an even share give the rest to the others.
+    */
+-  function toolCatalog(deferred: NamespacedTool[]): string {
++  function toolCatalog(deferred: NamespacedTool[], registry: ConnectorManifest[]): string {
+     const names = new Map<string, string[]>();
+     for (const tool of deferred) {
+       names.set(tool.connector_id, [...(names.get(tool.connector_id) ?? []), tool.tool_name]);
+@@ -408,8 +408,8 @@
+       remaining -= compressed.text.length + 2;
+     });
+     const entries = [...names].map(([id, list]) => {
+-      const display = manifests.find((m) => m.id === id)?.display_name || id;
+-      const summary = connectorSummary(id);
++      const display = registry.find((m) => m.id === id)?.display_name || id;
++      const summary = connectorSummary(id, registry);
+       const { text, omitted } = listed.get(id) ?? { text: '', omitted: list.length };
+       const tools = text ? `${text}${omitted ? `, and ${omitted} more` : ''}` : `${list.length} tools`;
+       return `- ${display} (connector "${id}")${summary ? `: ${summary}` : ''}\n  Tools: ${tools}`;
+@@ -420,7 +420,7 @@
+     ].join('\n');
+   }
+ 
+-  function toolSearchTools(deferred: NamespacedTool[]): OpenAITool[] {
++  function toolSearchTools(deferred: NamespacedTool[], registry: ConnectorManifest[]): OpenAITool[] {
+     return [
+       {
+         type: 'function',
+@@ -431,7 +431,7 @@
+             'below by name only to save space. Pass the names you need; search with a query only ' +
+             'for tools the list leaves out. Run a tool with ' +
+             `${CALL_TOOL}. Check here before saying a service can't do something.\n` +
+-            toolCatalog(deferred),
++            toolCatalog(deferred, registry),
+           parameters: normalizeParameters({
+             type: 'object',
+             properties: {
+@@ -591,25 +591,64 @@
      };
    }
  
@@ -1351,14 +1537,15 @@ index 6da40d9..9374b66 100644
 -      builtinTools = [];
 -      const gatewayManifests = await gatewayFetch<ConnectorManifest[]>('/registry');
 -      manifests = (gatewayManifests || [BROWSER_ONLY_MANIFEST]).map(describeManifest);
+-    }
+-    refreshToolLists();
+-    emitToolsChanged();
+-    return manifests;
 +  function loadRegistry(): Promise<ConnectorManifest[]> {
 +    if (refreshPromise) {
 +      refreshPending = true;
 +      return refreshPromise;
-     }
--    refreshToolLists();
--    emitToolsChanged();
--    return manifests;
++    }
 +    refreshPromise = (async () => {
 +      try {
 +        do {
@@ -1389,10 +1576,14 @@ index 6da40d9..9374b66 100644
 +            if (refreshPending) continue;
 +            const nextNativeTools = [...namespaceTools(nextManifests.filter((c) => c.enabled !== false)), ...nextBuiltins];
 +            const nextAvailableTools = [...namespaceTools(nextManifests.filter(isConnectorReady)), ...nextBuiltins];
++            const nextToolSet = buildToolSet(nextAvailableTools, nextBuiltins, nextManifests);
 +            manifests = nextManifests;
 +            desktopFeatureFlags = nextFlags;
++            builtinTools = nextBuiltins;
 +            nativeTools = nextNativeTools;
 +            availableTools = nextAvailableTools;
++            deferrableTools = nextToolSet.deferrable;
++            advertisedTools = nextToolSet.advertised;
 +            emitToolsChanged();
 +          } catch (err) {
 +            if (account !== (window.__lumoAccountIdentity?.resolve?.().userId ?? null)) {
@@ -1412,10 +1603,10 @@ index 6da40d9..9374b66 100644
  
    async function init(): Promise<void> {
 diff --git a/webview/pages/settings/index.js b/webview/pages/settings/index.js
-index 0258275..ce10ef6 100644
+index e8847f0..3809338 100644
 --- a/webview/pages/settings/index.js
 +++ b/webview/pages/settings/index.js
-@@ -387,6 +387,10 @@ import {
+@@ -391,6 +391,10 @@
      let connectorSearchQuery = '';
      let recordingShortcut = false;
      let resetInProgress = false;
@@ -1426,7 +1617,7 @@ index 0258275..ce10ef6 100644
  
      const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
      const META_MODIFIER = navigator.userAgent.toLowerCase().includes('mac') ? 'Cmd' : 'Super';
-@@ -1186,50 +1190,79 @@ import {
+@@ -1192,50 +1196,79 @@
  
      async function loadAppSettings() {
          try {
@@ -1435,13 +1626,12 @@ index 0258275..ce10ef6 100644
          } catch (e) {
              console.error('get_app_settings failed', e);
 -            appSettings = {};
-+            return {};
-         }
+-        }
 -        filesystemRoots = [...(appSettings.filesystem_allowed_roots || [])];
 -        filesystemWriteEnabled = Boolean(appSettings.filesystem_write_enabled);
 -        bashEnabled = Boolean(appSettings.bash_enabled);
-     }
- 
+-    }
+-
 -    async function refreshData() {
 -        // A failing command must not abort init (which would leave the whole
 -        // page unresponsive). Degrade to empty + surface the error instead.
@@ -1452,11 +1642,7 @@ index 0258275..ce10ef6 100644
 -        } catch (e) {
 -            desktopFeatureFlags = { experimentalConnectors: false };
 -            console.error('get_desktop_feature_flags failed', e);
-+    function refreshData() {
-+        if (refreshPromise) {
-+            refreshPending = true;
-+            return refreshPromise;
-         }
+-        }
 -        try {
 -            manifests = await invoke('get_tool_registry');
 -        } catch (e) {
@@ -1480,6 +1666,15 @@ index 0258275..ce10ef6 100644
 -            console.error('is_secure_storage_available failed', e);
 -        }
 -        renderConnectorList();
++            return {};
++        }
++    }
++
++    function refreshData() {
++        if (refreshPromise) {
++            refreshPending = true;
++            return refreshPromise;
++        }
 +        if (!connectorsSignedIn) return Promise.resolve();
 +        refreshPromise = (async () => {
 +            try {
@@ -1544,7 +1739,7 @@ index 0258275..ce10ef6 100644
      }
  
      function openConnectorModal(id) {
-@@ -2497,6 +2530,10 @@ import {
+@@ -2503,6 +2536,10 @@
      }
  
      async function applySignedInState() {
@@ -1555,21 +1750,21 @@ index 0258275..ce10ef6 100644
          let signedIn = true;
          let resetAllowed = false;
          try {
-@@ -2506,6 +2543,13 @@ import {
+@@ -2511,6 +2548,13 @@
+         } catch (e) {
              // Defaults to signed in so a failed check cannot hide a working page.
              console.error('is_account_signed_in failed', e);
-         }
++        }
 +        if (version !== accountStateVersion) return false;
 +        connectorsSignedIn = signedIn;
 +        if (!signedIn) {
 +            manifests = [];
 +            mcpServers = [];
 +            loadError = null;
-+        }
+         }
  
          const nav = document.querySelector('.nav-item[data-tab="connectors"]');
-         nav.disabled = !signedIn;
-@@ -2543,7 +2587,10 @@ import {
+@@ -2549,7 +2593,10 @@
          };
  
          const signedIn = await applySignedInState();

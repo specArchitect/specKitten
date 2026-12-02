@@ -55,7 +55,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ProtonLumo/lumo-desktop.git
-        commit: bd5e2c608bac61f215d4a2094e26ef88cb7bc1e0
+        commit: 8009991dd07446206fbd65e101406c4b9d1a22b7
       - type: patch
         path: disable-updater.patch
       - type: patch
