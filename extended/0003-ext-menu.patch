@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/menu.rs b/src-tauri/src/ext/menu.rs
 new file mode 100644
-index 0000000..bd635ab
+index 0000000..9282cd3
 --- /dev/null
 +++ b/src-tauri/src/ext/menu.rs
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,313 @@
 +//! Standard application menu for the extended flavor.
 +//!
 +//! Attach the full menu at startup and when secondary windows spawn.
@@ -228,7 +228,7 @@ index 0000000..bd635ab
 +                warn!("lumo-ext: new window failed: {e}");
 +            }
 +        }
-+        "ext-about" => show_about(app),
++        "ext-about" => crate::tray::show_about(app),
 +        "ext-clear-data" => open_settings(app),
 +        "ext-show-logs" => open_logs_dir(app),
 +        "ext-reload" => {
@@ -292,18 +292,6 @@ index 0000000..bd635ab
 +            ZOOM.store((factor * 10.0) as u32, std::sync::atomic::Ordering::Relaxed);
 +        }
 +    }
-+}
-+
-+fn show_about(app: &AppHandle) {
-+    let info = app.package_info();
-+    crate::dialog::branded::show(
-+        app,
-+        "About Lumo",
-+        format!("Version {}", info.version),
-+        None,
-+        crate::dialog::branded::Layout::Native,
-+        |_| {},
-+    );
 +}
 +
 +fn open_settings(app: &AppHandle) {

@@ -35,6 +35,7 @@ modules:
       env:
         CARGO_HOME: /run/build/lumo-desktop/cargo
         LUMO_URL: https://lumo.proton.me
+        LUMO_FLATPAK_FLAVOR: Vanilla
         npm_config_cache: /run/build/lumo-desktop/flatpak-node/npm-cache
         npm_config_offline: "true"
         npm_config_progress: "false"
@@ -60,10 +61,14 @@ modules:
         path: disable-updater.patch
       - type: patch
         path: single-instance-dbus.patch
+      - type: patch
+        path: about-build.patch
       - type: file
         path: me.proton.Lumo.desktop
       - type: file
         path: me.proton.Lumo.metainfo.xml
+      - type: file
+        path: VERSION
       - type: dir
         path: shared-modules
       - generated-cargo-sources.json

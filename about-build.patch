@@ -1,0 +1,24 @@
+--- a/src-tauri/src/tray.rs
++++ b/src-tauri/src/tray.rs
+@@ -134,13 +134,18 @@
+     Ok(())
+ }
+ 
+-// Version comes from tauri.conf.json via package_info.
+-fn show_about(app: &AppHandle) {
++// Keep the Flatpak build version separate from the upstream app version.
++pub(crate) fn show_about(app: &AppHandle) {
+     let info = app.package_info();
+     branded::show(
+         app,
+         "About Lumo",
+-        format!("Version {}", info.version),
++        format!(
++            "Unofficial Flatpak build {} ({})\nBased on Proton Lumo {}",
++            include_str!("../../VERSION").trim(),
++            env!("LUMO_FLATPAK_FLAVOR"),
++            info.version,
++        ),
+         None,
+         branded::Layout::Native,
+         |_| {},
