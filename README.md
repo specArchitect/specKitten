@@ -1,6 +1,8 @@
 <div align="center">
 
-# Lumo Desktop — Extended Edition
+# specKitten
+
+(unofficial Lumo Desktop — Extended Edition)
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
@@ -97,5 +99,19 @@ For the exact permissions, see the [Extended](me.proton.Lumo.yml) and
 
 ## License
 
+specKitten's original code and modifications are licensed under
+[GPL-3.0-only](LICENSE), except where otherwise stated.
+
 Based on [Proton's Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop),
-licensed GPL-3.0-only. “Lumo” and “Proton” are trademarks of Proton AG.
+licensed GPL-3.0-only.
+
+## Third-party notices
+
+specKitten is an independent project, not affiliated with, endorsed by,
+sponsored by, or officially connected to Proton AG or the maintainers of
+Lumo Desktop.
+
+Lumo Desktop and other third-party software are governed by their own
+licenses and copyright notices. Product names, logos and trademarks belong
+to their respective owners. This project's license applies to its original
+code and does not replace or override third-party terms.
