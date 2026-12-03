@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-22.04
     container:
       image: debian:13
-      options: --privileged
+      options: --privileged --init
     defaults:
       run:
         shell: bash
