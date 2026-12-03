@@ -339,6 +339,8 @@ def main():
         if args.mode == 'publish':
             publish(args.artifact_directory.resolve(), values)
     except subprocess.CalledProcessError as error:
+        if Path(error.cmd[0]).name == 'git' and 'detected dubious ownership' in (error.stderr or ''):
+            parser.exit(1, 'release: Git rejected checkout ownership; trust only the exact job workspace\n')
         parser.exit(1, f'release: {Path(error.cmd[0]).name} command failed\n')
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f'release: {error}\n')

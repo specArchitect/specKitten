@@ -170,7 +170,7 @@ class ReleasePublishTests(unittest.TestCase):
         if args in ([*publish.FETCH, 'refs/heads/main'], [*publish.FETCH, f'refs/tags/{TAG}']):
             self.fetched = args[-1]
             if self.fail_fetch:
-                raise subprocess.CalledProcessError(1, args, stderr='must not be printed')
+                raise subprocess.CalledProcessError(1, args, stderr=getattr(self, 'fetch_error', 'must not be printed'))
         elif args == ['git', 'rev-parse', 'HEAD']:
             output = self.head + '\n'
         elif args == ['git', 'rev-parse', 'FETCH_HEAD^{commit}']:
@@ -388,6 +388,12 @@ class ReleasePublishTests(unittest.TestCase):
         status, _, error = self.invoke('check')
         self.assertEqual(status, 0, error)
         self.assertEqual(self.env['TAG'], TAG)
+        self.assertEqual(self.mutations(), [])
+        self.fail_fetch = True
+        self.fetch_error = 'fatal: detected dubious ownership in repository; must not be printed'
+        status, _, error = self.invoke('check')
+        self.assertEqual(status, 1)
+        self.assertIn('Git rejected checkout ownership', error)
         self.assertEqual(self.mutations(), [])
 
     def test_missing_stale_metadata_and_invalid_changelog_fail_before_mutation(self):

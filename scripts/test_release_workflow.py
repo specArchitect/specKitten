@@ -47,6 +47,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('options: --privileged', build)
         self.assertEqual(text.count('shell: bash'), 3)
         self.assertEqual(text.count('test "$ID:$VERSION_ID" = debian:13'), 3)
+        self.assertEqual(text.count('git config --global --add safe.directory "$GITHUB_WORKSPACE"'), 3)
+        self.assertNotIn("safe.directory '*'", text)
         for job in (test, build, publish):
             self.assertLess(job.index('Prepare Debian job tools'), job.index('actions/checkout@'))
         # runner is available in steps, not in job-level env expressions.
@@ -98,6 +100,7 @@ class WorkflowTests(unittest.TestCase):
         independent = "!cancelled() && steps.checkout.outcome == 'success'"
         for step in (fixtures, source):
             self.assertIn(independent, step)
+        self.assertIn("steps.checkout_trust.outcome == 'success'", source)
         self.assertIn('test_release_publish', fixtures)
         self.assertNotIn('continue-on-error', text)
         self.assertNotRegex(text, r'\|\|\s*true')
@@ -127,6 +130,32 @@ class WorkflowTests(unittest.TestCase):
         for script in re.findall(r'(?m)^        run: \|\n((?:          [^\n]*\n|\n)+)', text):
             script = '\n'.join(line[10:] for line in script.splitlines())
             subprocess.run(['bash', '-n'], input=script, text=True, check=True)
+
+    def test_container_git_trust_is_required_and_limited_to_exact_checkout(self):
+        with tempfile.TemporaryDirectory(prefix='container-git-trust-') as temporary:
+            work = Path(temporary)
+            home, checkout, foreign = (work / name for name in ('home', 'checkout', 'foreign'))
+            for path in (home, checkout, foreign):
+                path.mkdir()
+            env = {**os.environ, 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / 'config'),
+                   'GIT_CONFIG_GLOBAL': str(home / '.gitconfig'), 'GIT_CONFIG_NOSYSTEM': '1',
+                   'GIT_TEST_ASSUME_DIFFERENT_OWNER': '1'}
+            for path in (checkout, foreign):
+                subprocess.run(['git', 'init', '--quiet', str(path)], env=env, check=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            rejected = subprocess.run(['git', '-C', str(checkout), 'rev-parse', '--show-toplevel'],
+                                      env=env, text=True, capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn('detected dubious ownership', rejected.stderr)
+            subprocess.run(['git', 'config', '--global', '--add', 'safe.directory', str(checkout)],
+                           env=env, check=True)
+            accepted = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', '--show-toplevel'],
+                                               env=env, text=True).strip()
+            self.assertEqual(accepted, str(checkout))
+            rejected = subprocess.run(['git', '-C', str(foreign), 'rev-parse', '--show-toplevel'],
+                                      env=env, text=True, capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn('detected dubious ownership', rejected.stderr)
 
 
 class PreflightTests(unittest.TestCase):
