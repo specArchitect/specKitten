@@ -62,6 +62,12 @@ imported or deleted. Existing installations and their data are left untouched.
 
 ## Building from source
 
+For a release's corresponding source, use its matching Git tag. It contains
+the manifests, dependency source lists and patches; the manifests pin the
+upstream Lumo Desktop source commit. The build downloads those sources and
+applies the patches. GitHub's source archive contains this packaging repository,
+not a copy of the complete upstream application tree.
+
 Install `flatpak` and `flatpak-builder` using your distribution's package manager,
 and enable Flathub as above. From this repository's folder, build and install
 Extended:

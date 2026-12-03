@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check release and create draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$TAG" = "v$(cat VERSION)"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags origin refs/heads/main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          PREVIOUS=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          export PREVIOUS
+          notes=$(python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          tag, repo, previous = (os.environ[key] for key in ('TAG', 'GH_REPO', 'PREVIOUS'))
+          entry = re.search(
+              r'(?ms)^## \[' + re.escape(tag[1:]) + r'\] - \d{4}-\d{2}-\d{2}\n.*?(?=^## |\Z)',
+              Path('CHANGELOG.md').read_text(encoding='utf-8'),
+          )
+          if entry is None or not re.search(r'^- \S', entry[0], re.M):
+              raise SystemExit('Missing dated changelog entry or release notes')
+          print(entry[0].rstrip())
+          print(f'\n**Source**: [Manifests, patches and build instructions](https://github.com/{repo}/tree/{tag}#building-from-source).')
+          print(f'\n**Full Changelog**: https://github.com/{repo}/compare/{previous}...{tag}'
+                if previous else '\n**First release.**')
+          PY
+          )
+          printf '%s\n' "$notes" | gh release create "$TAG" --verify-tag --draft \
+            --title "specKitten $TAG" --notes-file -
