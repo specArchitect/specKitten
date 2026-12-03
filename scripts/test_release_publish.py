@@ -175,11 +175,11 @@ class ReleasePublishTests(unittest.TestCase):
             output = self.head + '\n'
         elif args == ['git', 'rev-parse', 'FETCH_HEAD^{commit}']:
             output = (self.main if self.fetched == 'refs/heads/main' else self.tag_head) + '\n'
-        elif args == ['gh', 'api', '--paginate', '--slurp', f'repos/{REPO}/releases?per_page=100']:
+        elif args == ['gh', 'api', '--paginate', '--jq', '.', f'repos/{REPO}/releases?per_page=100']:
             self.list_reads += 1
             if self.fail_list:
                 raise subprocess.CalledProcessError(1, args, stderr='must not be printed')
-            output = json.dumps([self.releases]) if self.list_raw is UNSET else self.list_raw
+            output = json.dumps(self.releases) if self.list_raw is UNSET else self.list_raw
         elif args == ['gh', 'release', 'create', TAG, '--repo', REPO, '--verify-tag', '--draft',
                       '--title', TITLE, '--notes-file', '-']:
             self.assertFalse(any(item['tag_name'] in (TAG, LEGACY) for item in self.releases))
@@ -198,8 +198,8 @@ class ReleasePublishTests(unittest.TestCase):
             if payload['draft'] is False and self.corrupt_after_publish:
                 self.assets[0]['digest'] = 'sha256:' + '0' * 64
             output = json.dumps(current)
-        elif args == ['gh', 'api', '--paginate', '--slurp', f'repos/{REPO}/releases/17/assets?per_page=100']:
-            output = json.dumps([self.assets]) if self.asset_raw is UNSET else self.asset_raw
+        elif args == ['gh', 'api', '--paginate', '--jq', '.', f'repos/{REPO}/releases/17/assets?per_page=100']:
+            output = json.dumps(self.assets) if self.asset_raw is UNSET else self.asset_raw
         elif args[:4] == ['gh', 'api', '--method', 'DELETE']:
             self.assertEqual(len(args), 5)
             self.assertTrue(self.releases[-1]['draft'])
@@ -350,18 +350,18 @@ class ReleasePublishTests(unittest.TestCase):
         previous = release('v0.10.0', id=10, draft=False, published_at='2026-11-01T00:00:00Z')
         future = release('v0.12.0', id=12, draft=False, prerelease=True, published_at='2026-12-02T00:00:00Z')
         self.releases = [older, previous, future, release(LEGACY)]
-        self.list_raw = json.dumps([[older, future], [previous, self.releases[-1]]])
+        self.list_raw = json.dumps([older, future]) + '\n[]\n' + json.dumps([previous, self.releases[-1]])
         status, _, error = self.invoke()
         self.assertEqual(status, 0, error)
         self.assertEqual(self.releases[-1]['body'], notes('v0.10.0'))
 
     def test_malformed_release_lists_and_failed_inspection_fail_closed(self):
-        for raw in ('', 'not json', '{}', 'null', '[]', '[{}]', '[[null]]',
-                    '[[]] trailing', '[[{"message":"Forbidden"}]]'):
+        for raw in ('', 'not json', '{}', 'null', '[{}]', '[null]',
+                    '[] trailing', '[]\n{}', '[]\n[null]', '[{"message":"Forbidden"}]'):
             with self.subTest(raw=raw):
                 self.list_raw = raw
                 self.assert_rejected_readonly('check')
-        self.list_raw = '[[]]'
+        self.list_raw = '[]'
         self.fail_list = True
         self.assert_rejected_readonly('check')
 
@@ -428,7 +428,7 @@ class ReleasePublishTests(unittest.TestCase):
                 self.assert_rejected_readonly()
 
     def test_existing_draft_published_or_changed_since_list_is_never_edited(self):
-        self.list_raw = json.dumps([[release()]])
+        self.list_raw = json.dumps([release()])
         for fields in ({'draft': False}, {'immutable': True}, {'tag_name': LEGACY}):
             with self.subTest(fields=fields):
                 self.releases = [{**release(), **fields}]
@@ -652,7 +652,7 @@ class ReleasePublishTests(unittest.TestCase):
     def test_malformed_asset_lists_and_duplicate_assets_are_rejected(self):
         self.releases = [release(draft=False)]
         self.remote_assets()
-        for raw in ('null', '{}', '[]', '[{}]', '[[null]]', json.dumps([[self.assets[0], self.assets[0]]])):
+        for raw in ('null', '{}', '[]', '[{}]', '[null]', '[] trailing', '[]\n{}', json.dumps([self.assets[0], self.assets[0]])):
             with self.subTest(raw=raw):
                 self.asset_raw = raw
                 self.assert_rejected_readonly()

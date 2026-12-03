@@ -63,9 +63,18 @@ def api(repo, endpoint, payload=None):
 
 
 def paginated(repo, endpoint):
-    pages = json.loads(command(['gh', 'api', '--paginate', '--slurp',
-                                f'repos/{repo}/{endpoint}?per_page=100']))
-    if not isinstance(pages, list) or not pages or any(not isinstance(page, list) for page in pages):
+    # --jq emits each page separately on Debian's gh 2.46 as well as newer gh;
+    # --slurp is unavailable there. Validate every page before returning items.
+    remaining = command(['gh', 'api', '--paginate', '--jq', '.',
+                         f'repos/{repo}/{endpoint}?per_page=100']).lstrip(' \t\r\n')
+    pages, decoder = [], json.JSONDecoder()
+    while remaining:
+        page, end = decoder.raw_decode(remaining)
+        if not isinstance(page, list):
+            raise ValueError(f'Unreadable {endpoint} list')
+        pages.append(page)
+        remaining = remaining[end:].lstrip(' \t\r\n')
+    if not pages:
         raise ValueError(f'Unreadable {endpoint} list')
     return [item for page in pages for item in page]
 
