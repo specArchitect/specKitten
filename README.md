@@ -10,7 +10,7 @@
 
 ![Tests](https://img.shields.io/badge/tests-passing-brightgreen "Latest locally verified tests")
 ![Build](https://img.shields.io/badge/build-passing-brightgreen "Latest locally verified Vanilla and Extended builds")
-[![Release](https://img.shields.io/badge/release-v0.11.0-blue)](https://github.com/specArchitect/specKitten/releases/tag/v0.11.0)
+[![Release](branding/release.svg)](https://github.com/specArchitect/specKitten/releases/latest)
 [![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux-yellow)
 
@@ -89,6 +89,10 @@ they share `build-dir`.
 
 The first build downloads the SDK, Rust/Node build tools and pinned sources.
 Compilation runs offline; you do not need to set up Rust or Node on your system.
+
+Release labels and tags come from `VERSION` and the pinned upstream version in
+the package metainfo. After changing either, regenerate the README badge with
+`python3 scripts/release-metadata.py --write`; release checks reject a stale badge.
 
 ## Sandbox & development tools
 
