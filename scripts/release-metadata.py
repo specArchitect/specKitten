@@ -21,7 +21,7 @@ def metadata(root):
     label = f'{version} (upstream {upstream})'
     return {'version': version, 'upstream_version': upstream,
             'tag': f'v{version}+upstream.{upstream}', 'legacy_tag': f'v{version}',
-            'label': label, 'title': f'specKitten {label}'}
+            'label': label, 'title': label}
 
 
 def badge(label):

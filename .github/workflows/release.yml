@@ -39,7 +39,7 @@ jobs:
           ))
           if tag != metadata['tag']:
               raise SystemExit('Tag does not match canonical release metadata')
-          version, title, legacy_tag, label = (metadata[key] for key in ('version', 'title', 'legacy_tag', 'label'))
+          version, title, legacy_tag = (metadata[key] for key in ('version', 'title', 'legacy_tag'))
           entries = re.findall(
               r'(?ms)^## \[' + re.escape(version) + r'\] - \d{4}-\d{2}-\d{2}\n.*?(?=^## |\Z)',
               Path('CHANGELOG.md').read_text(encoding='utf-8'),
@@ -78,7 +78,6 @@ jobs:
           previous = max(published, key=lambda release: datetime.fromisoformat(release['published_at']),
                          default={}).get('tag_name', '')
           notes = entries[0].rstrip()
-          notes += f'\n\n**Build:** {label}.'
           notes += f'\n\n**Source**: [Manifests, patches and build instructions](https://github.com/{repo}/tree/{tag}#building-from-source).'
           notes += (f'\n\n**Full Changelog**: https://github.com/{repo}/compare/{previous}...{tag}'
                     if previous else '\n\n**First release.**')
