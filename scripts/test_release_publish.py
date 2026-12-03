@@ -381,6 +381,15 @@ class ReleasePublishTests(unittest.TestCase):
                 self.assert_rejected_readonly()
                 self.env[key] = original
 
+        # A repaired commit reuses the unpublished tag, but must match both refs.
+        self.env['GITHUB_SHA'] = self.head = self.main = 'd' * 40
+        self.assert_rejected_readonly('check')
+        self.tag_head = self.head
+        status, _, error = self.invoke('check')
+        self.assertEqual(status, 0, error)
+        self.assertEqual(self.env['TAG'], TAG)
+        self.assertEqual(self.mutations(), [])
+
     def test_missing_stale_metadata_and_invalid_changelog_fail_before_mutation(self):
         for relative, content in (('VERSION', 'bad\n'), ('branding/release.svg', 'stale'),
                                   ('CHANGELOG.md', '# Changelog\n'), ('CHANGELOG.md', ENTRY + '\n' + ENTRY),

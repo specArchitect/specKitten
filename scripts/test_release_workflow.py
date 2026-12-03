@@ -2,13 +2,15 @@
 """Offline workflow, prerequisite and smoke-safety regressions; no app/network calls."""
 
 from pathlib import Path
-import importlib.util
+import importlib
+import io
 import json
 import os
 import re
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -42,7 +44,10 @@ class WorkflowTests(unittest.TestCase):
 
     def test_preflight_once_and_publish_never_rebuilds(self):
         text = (ROOT / '.github/workflows/release-validated.yml').read_text()
-        self.assertRegex(text, r'(?m)^\s+sudo apt-get install[^\n]*\belfutils\b')
+        setup = text.split('- name: Install build and isolated QA prerequisites\n', 1)[1].split('- name: Preflight, build and test each flavor once\n', 1)[0]
+        self.assertIn('ppa:flatpak/stable', setup)
+        self.assertIn('appstream appstream-compose', setup)
+        self.assertIn('binutils elfutils git patch', setup)
         self.assertEqual(text.count('scripts/release-preflight.py'), 1)
         self.assertLess(text.index('scripts/release-preflight.py'), text.index('for flavor in vanilla extended'))
         self.assertEqual(text.count('bash scripts/release-build.sh'), 1)
@@ -60,19 +65,33 @@ class WorkflowTests(unittest.TestCase):
             'test_release_publish'])
         self.assertNotIn('unittest discover', text)
 
+    def test_independent_test_steps_do_not_hide_a_failed_job(self):
+        text = (ROOT / '.github/workflows/release-validated.yml').read_text().split('  build:\n', 1)[0]
+        self.assertIn('id: checkout', text)
+        unit, fixtures = text.split('- name: Metadata unit check\n', 1)[1].split('- name: Publication fixtures\n', 1)
+        fixtures, source = fixtures.split('- name: Validate release source and metadata\n', 1)
+        self.assertNotIn('if:', unit)
+        independent = "!cancelled() && steps.checkout.outcome == 'success'"
+        for step in (fixtures, source):
+            self.assertIn(independent, step)
+        self.assertIn('test_release_publish', fixtures)
+        self.assertNotIn('continue-on-error', text)
+        self.assertNotRegex(text, r'\|\|\s*true')
+
     def test_manual_main_run_cannot_validate_release_build_or_publish(self):
         text = (ROOT / '.github/workflows/release-validated.yml').read_text()
         self.assertRegex(text, r'\non:\n  push:\n    tags: [^\n]+\n  workflow_dispatch:\n\npermissions:')
         self.assertEqual(text.split('permissions:', 1)[1].split('concurrency:', 1)[0].strip(), 'contents: read')
         test, rest = text.split('  test:\n', 1)[1].split('  build:\n', 1)
         build, publish = rest.split('  publish:\n', 1)
-        release_guard = "if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.event.deleted == false"
+        release_guard = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.event.deleted == false"
         self.assertIn("(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.event.deleted == false) ||", test)
         self.assertIn("(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')", test)
         source_check = test.split('- name: Validate release source and metadata\n', 1)[1]
-        for release_only in (source_check, build, publish):
-            self.assertIn(release_guard, release_only)
-        self.assertEqual(text.count(release_guard), 3)
+        self.assertIn(release_guard, source_check)
+        for release_only in (build, publish):
+            self.assertIn('if: ' + release_guard, release_only)
+        self.assertEqual(text.count('if: ' + release_guard), 2)
         self.assertNotRegex(test, r'contents: write|apt-get|release-build|release-smoke')
         readme = (ROOT / 'README.md').read_text()
         self.assertIn('&event=push', readme)
@@ -99,6 +118,8 @@ class PreflightTests(unittest.TestCase):
         self.manifest = dict(sdk='org.gnome.Sdk', runtime='org.gnome.Sdk', **{'runtime-version': '49',
             'sdk-extensions': ['org.freedesktop.Sdk.Extension.node24', 'org.freedesktop.Sdk.Extension.rust-stable']})
         self.calls = []
+        self.output = io.StringIO()
+        self.imports = []
 
     def command(self, *args, **kwargs):
         self.calls.append(args)
@@ -108,47 +129,117 @@ class PreflightTests(unittest.TestCase):
             return 'Flatpak 1.16.6'
         if args == ('flatpak-builder', '--version'):
             return 'flatpak-builder 1.4.4'
+        if args == ('appstreamcli', '--version'):
+            return 'AppStream version: 1.0.5'
+        if args == ('appstreamcli', 'compose', '--help'):
+            return 'AppStream compose options'
+        if args[:2] == ('gdbus', 'call'):
+            self.assertIn('unix:path=/run/dbus/system_bus_socket', args)
+            self.assertEqual(args[-2:], ('--method', 'org.freedesktop.DBus.GetId'))
+            return "('system-bus-id',)"
         if args[:2] == ('flatpak', 'run'):
             self.assertEqual(kwargs['env']['FLATPAK_ENABLE_SDK_EXT'], 'node24,rust-stable')
+            self.assertIn('--arch=x86_64', args)
+            self.assertIn('cat node npm rustc cargo', args[-1])
             return 'v24.0.0\nrustc stable\ncargo stable'
         self.fail('unexpected preflight command ' + repr(args))
 
     def run_preflight(self, **overrides):
         check = PREFLIGHT['preflight']
+        def import_module(name):
+            self.imports.append(name)
+            if 'import_module' in overrides:
+                return overrides['import_module'](name)
+            return object()
         with mock.patch.dict(check.__globals__, {'command': overrides.get('command', self.command)}), \
-             mock.patch.object(shutil, 'which', side_effect=overrides.get('which', lambda tool: '/usr/bin/' + tool)), \
-             mock.patch.object(importlib.util, 'find_spec', return_value=object()), \
-             mock.patch.object(Path, 'is_socket', return_value=True):
-            check(self.work / 'output', self.work / 'scratch')
+              mock.patch.object(shutil, 'which', side_effect=overrides.get('which', lambda tool: '/usr/bin/' + tool)), \
+              mock.patch.object(importlib, 'import_module', side_effect=import_module), \
+              mock.patch.object(Path, 'is_socket', return_value=overrides.get('socket', True)), \
+              mock.patch.object(sys, 'stdout', self.output):
+            check(overrides.get('output', self.work / 'output'), overrides.get('scratch', self.work / 'scratch'))
 
     def test_supported_preflight_runs_no_compilation_or_application_test(self):
         self.run_preflight()
         self.assertEqual(sum(call[:2] == ('flatpak', 'run') for call in self.calls), 1)
         self.assertFalse(any('build-dir' in call or 'lumo-desktop' in call for call in self.calls))
+        self.assertIn(('appstreamcli', 'compose', '--help'), self.calls)
+        self.assertEqual(self.imports, ['websocket', 'Xlib.display'])
         self.assertEqual(list((self.work / 'scratch').iterdir()), [])
 
-    def test_missing_tools_and_incompatible_sdk_stop_before_sandbox(self):
-        for missing in ('Xvfb', 'eu-strip'):
-            with self.subTest(missing=missing):
-                with self.assertRaisesRegex(RuntimeError, 'missing: ' + missing):
-                    self.run_preflight(which=lambda name: None if name == missing else name)
-                self.assertEqual(self.calls, [])
+    def test_missing_qa_tools_do_not_stop_independent_sdk_probe(self):
+        with self.assertRaises(RuntimeError) as caught:
+            self.run_preflight(which=lambda name: None if name in ('Xvfb', 'eu-strip') else name)
+        self.assertIn('eu-strip', str(caught.exception))
+        self.assertIn('Xvfb', str(caught.exception))
+        self.assertEqual(sum(call[:2] == ('flatpak', 'run') for call in self.calls), 1)
+
+    def test_incompatible_manifests_are_collected_and_block_sdk_probe(self):
         self.manifest['runtime-version'] = '48'
         with self.assertRaisesRegex(RuntimeError, 'expected SDK/toolchain'):
             self.run_preflight()
+        self.assertEqual(sum('--show-manifest' in call for call in self.calls), 2)
         self.assertFalse(any(call[:2] == ('flatpak', 'run') for call in self.calls))
+        self.assertIn('Blocked probes:', self.output.getvalue())
 
     def test_old_flatpak_and_failed_sandbox_are_not_success(self):
         def old(*args, **kwargs):
             return 'Flatpak 1.10.0' if args == ('flatpak', '--version') else self.command(*args, **kwargs)
-        with self.assertRaisesRegex(RuntimeError, 'expected flatpak >= 1.12'):
+        with self.assertRaisesRegex(RuntimeError, 'expected flatpak >= 1.12.4'):
             self.run_preflight(command=old)
+        self.assertFalse(any(call[:2] == ('flatpak', 'run') for call in self.calls))
         def failed(*args, **kwargs):
             if args[:2] == ('flatpak', 'run'):
                 raise subprocess.CalledProcessError(1, args)
             return self.command(*args, **kwargs)
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(RuntimeError, 'SDK toolchain/sandbox'):
             self.run_preflight(command=failed)
+
+    def test_all_safe_failures_are_reported_and_dependents_are_blocked(self):
+        def old_builder(*args, **kwargs):
+            return 'flatpak-builder 1.2.2' if args == ('flatpak-builder', '--version') else self.command(*args, **kwargs)
+        def broken_import(name):
+            raise ImportError('broken ' + name)
+        with self.assertRaises(RuntimeError) as caught:
+            self.run_preflight(command=old_builder, import_module=broken_import, socket=False,
+                               which=lambda name: None if name in ('flatpak', 'eu-strip') else name,
+                               output=ROOT / 'invalid-preflight-output', scratch=ROOT / 'invalid-preflight-work')
+        message = str(caught.exception)
+        for expected in ('flatpak', 'eu-strip', 'websocket', 'Xlib.display', 'flatpak-builder >= 1.4.0',
+                         'system D-Bus socket', 'invalid-preflight-output', 'invalid-preflight-work'):
+            self.assertIn(expected, message)
+        self.assertEqual(self.imports, ['websocket', 'Xlib.display'])
+        self.assertIn(('appstreamcli', 'compose', '--help'), self.calls)
+        self.assertFalse(any('--show-manifest' in call or call[:2] == ('flatpak', 'run') for call in self.calls))
+        self.assertIn('manifest inspection: compatible flatpak-builder unavailable', self.output.getvalue())
+        self.assertIn('SDK toolchain/sandbox:', self.output.getvalue())
+        self.assertFalse((ROOT / 'invalid-preflight-output').exists())
+        self.assertFalse((ROOT / 'invalid-preflight-work').exists())
+
+    def test_composer_and_import_failures_are_collected_without_skipping_sdk(self):
+        def failed_compose(*args, **kwargs):
+            if args == ('appstreamcli', 'compose', '--help'):
+                raise subprocess.CalledProcessError(1, args, output='compose interface unavailable')
+            return self.command(*args, **kwargs)
+        def broken_import(name):
+            if name == 'Xlib.display':
+                raise RuntimeError('display import failed')
+            return object()
+        with self.assertRaises(RuntimeError) as caught:
+            self.run_preflight(command=failed_compose, import_module=broken_import)
+        self.assertIn('compose interface unavailable', str(caught.exception))
+        self.assertIn('display import failed', str(caught.exception))
+        self.assertEqual(sum(call[:2] == ('flatpak', 'run') for call in self.calls), 1)
+
+    def test_failed_system_bus_probe_blocks_sdk_but_not_other_checks(self):
+        def failed_bus(*args, **kwargs):
+            if args[:2] == ('gdbus', 'call'):
+                raise subprocess.CalledProcessError(1, args, output='system bus unavailable')
+            return self.command(*args, **kwargs)
+        with self.assertRaisesRegex(RuntimeError, 'system bus unavailable'):
+            self.run_preflight(command=failed_bus)
+        self.assertEqual(sum('--show-manifest' in call for call in self.calls), 2)
+        self.assertFalse(any(call[:2] == ('flatpak', 'run') for call in self.calls))
+        self.assertIn('SDK toolchain/sandbox:', self.output.getvalue())
 
 
 class SmokeSafetyTests(unittest.TestCase):
