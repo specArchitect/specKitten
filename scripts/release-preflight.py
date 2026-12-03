@@ -22,7 +22,7 @@ def command(*args, env=None):
 def preflight(output, work):
     if sys.version_info < (3, 10):
         raise RuntimeError('expected Python >=3.10; observed ' + sys.version.split()[0])
-    tools = ('flatpak', 'flatpak-builder', 'ostree', 'git', 'Xvfb', 'xauth', 'dbus-daemon',
+    tools = ('flatpak', 'flatpak-builder', 'ostree', 'git', 'eu-strip', 'Xvfb', 'xauth', 'dbus-daemon',
              'dbus-monitor', 'gdbus', 'xwd', 'convert')
     missing = [tool for tool in tools if not shutil.which(tool)]
     if missing:

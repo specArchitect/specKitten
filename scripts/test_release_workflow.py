@@ -42,6 +42,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_preflight_once_and_publish_never_rebuilds(self):
         text = (ROOT / '.github/workflows/release-validated.yml').read_text()
+        self.assertRegex(text, r'(?m)^\s+sudo apt-get install[^\n]*\belfutils\b')
         self.assertEqual(text.count('scripts/release-preflight.py'), 1)
         self.assertLess(text.index('scripts/release-preflight.py'), text.index('for flavor in vanilla extended'))
         self.assertEqual(text.count('bash scripts/release-build.sh'), 1)
@@ -127,9 +128,11 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(list((self.work / 'scratch').iterdir()), [])
 
     def test_missing_tools_and_incompatible_sdk_stop_before_sandbox(self):
-        with self.assertRaisesRegex(RuntimeError, 'missing: Xvfb'):
-            self.run_preflight(which=lambda name: None if name == 'Xvfb' else name)
-        self.assertEqual(self.calls, [])
+        for missing in ('Xvfb', 'eu-strip'):
+            with self.subTest(missing=missing):
+                with self.assertRaisesRegex(RuntimeError, 'missing: ' + missing):
+                    self.run_preflight(which=lambda name: None if name == missing else name)
+                self.assertEqual(self.calls, [])
         self.manifest['runtime-version'] = '48'
         with self.assertRaisesRegex(RuntimeError, 'expected SDK/toolchain'):
             self.run_preflight()

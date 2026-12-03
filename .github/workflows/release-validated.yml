@@ -60,7 +60,7 @@ jobs:
           printf 'RELEASE_OUTPUT=%s\nRELEASE_WORK=%s\nXDG_RUNTIME_DIR=%s\n' \
             "$RELEASE_OUTPUT" "$RELEASE_WORK" "$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder ostree xvfb xauth \
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder ostree elfutils xvfb xauth \
             dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
           install -d -m 700 "$XDG_RUNTIME_DIR" "$RELEASE_OUTPUT" "$RELEASE_WORK"
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
