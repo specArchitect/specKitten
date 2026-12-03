@@ -118,7 +118,7 @@ For the exact permissions, see the [Extended](io.github.specarchitect.speckitten
 specKitten's original code and modifications are licensed under
 [GPL-3.0-only](LICENSE), except where otherwise stated.
 
-Copyright (c) 2026 alter.daemon (specArchitect)
+Copyright (c) 2026 [alter.daemon](https://github.com/alterdaemon) ([specArchitect](https://github.com/specArchitect))
 
 The original specKitten logo, application icons and social-preview artwork are
 all rights reserved and are not covered by the code license. For use of the
