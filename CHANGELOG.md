@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0] - 2026-12-03
+
+### Changed
+
+- **Breaking package identity:** Both flavors use `io.github.specarchitect.speckitten` for packaging, configuration, application data and keychain storage. Install the new package separately; previous settings and sessions are not imported or deleted.
+- Use the exact name **specKitten** in the launcher, app metadata, windows, sign-in page, settings, tray and About dialogs. New bundles use the `specKitten-` filename prefix.
+- Build Extended with `io.github.specarchitect.speckitten.yml` or Vanilla with `io.github.specarchitect.speckitten.vanilla.yml`; desktop metadata, icons and single-instance coordination use the new package namespace.
+
 ## [0.10.0] - 2026-12-02
 
 ### Added

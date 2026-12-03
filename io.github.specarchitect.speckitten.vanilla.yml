@@ -1,4 +1,4 @@
-id: me.proton.Lumo
+id: io.github.specarchitect.speckitten
 branch: main
 runtime: org.gnome.Sdk            # SDK runtime provides development tools in both flavors:
                                   # sandbox ships git/gcc/make/python3 natively; SDK declares the
@@ -46,13 +46,13 @@ modules:
       - node scripts/build-webview.mjs
       - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/lumo-desktop -t "${FLATPAK_DEST}/bin/"
-      - install -Dm644 me.proton.Lumo.desktop -t "${FLATPAK_DEST}/share/applications/"
-      - install -Dm644 me.proton.Lumo.metainfo.xml -t "${FLATPAK_DEST}/share/metainfo/"
-      - install -Dm644 LICENSE -t "${FLATPAK_DEST}/share/licenses/me.proton.Lumo/"
-      - install -Dm644 src-tauri/icons/32x32.png "${FLATPAK_DEST}/share/icons/hicolor/32x32/apps/me.proton.Lumo.png"
-      - install -Dm644 src-tauri/icons/64x64.png "${FLATPAK_DEST}/share/icons/hicolor/64x64/apps/me.proton.Lumo.png"
-      - install -Dm644 src-tauri/icons/128x128.png "${FLATPAK_DEST}/share/icons/hicolor/128x128/apps/me.proton.Lumo.png"
-      - install -Dm644 src-tauri/icons/128x128@2x.png "${FLATPAK_DEST}/share/icons/hicolor/256x256/apps/me.proton.Lumo.png"
+      - install -Dm644 io.github.specarchitect.speckitten.desktop -t "${FLATPAK_DEST}/share/applications/"
+      - install -Dm644 io.github.specarchitect.speckitten.metainfo.xml -t "${FLATPAK_DEST}/share/metainfo/"
+      - install -Dm644 LICENSE -t "${FLATPAK_DEST}/share/licenses/io.github.specarchitect.speckitten/"
+      - install -Dm644 src-tauri/icons/32x32.png "${FLATPAK_DEST}/share/icons/hicolor/32x32/apps/io.github.specarchitect.speckitten.png"
+      - install -Dm644 src-tauri/icons/64x64.png "${FLATPAK_DEST}/share/icons/hicolor/64x64/apps/io.github.specarchitect.speckitten.png"
+      - install -Dm644 src-tauri/icons/128x128.png "${FLATPAK_DEST}/share/icons/hicolor/128x128/apps/io.github.specarchitect.speckitten.png"
+      - install -Dm644 src-tauri/icons/128x128@2x.png "${FLATPAK_DEST}/share/icons/hicolor/256x256/apps/io.github.specarchitect.speckitten.png"
     sources:
       - type: git
         url: https://github.com/ProtonLumo/lumo-desktop.git
@@ -63,10 +63,12 @@ modules:
         path: single-instance-dbus.patch
       - type: patch
         path: about-build.patch
+      - type: patch
+        path: speckitten-identity.patch
       - type: file
-        path: me.proton.Lumo.desktop
+        path: io.github.specarchitect.speckitten.desktop
       - type: file
-        path: me.proton.Lumo.metainfo.xml
+        path: io.github.specarchitect.speckitten.metainfo.xml
       - type: file
         path: VERSION
       - type: dir

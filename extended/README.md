@@ -1,10 +1,10 @@
 # Extended flavor patches
 
 Patches for `ProtonLumo/lumo-desktop` (GPL-3.0), targeting the upstream
-commit pinned in `me.proton.Lumo.yml`. Apply in numeric order with
+commit pinned in `io.github.specarchitect.speckitten.yml`. Apply in numeric order with
 `patch -p1`. Extended functionality is gated by the `extended` Cargo
-feature. Both recipes live on Git `main`: `me.proton.Lumo.yml` selects this
-series and feature by default, while `me.proton.Lumo.vanilla.yml` skips both.
+feature. Both recipes live on Git `main`: `io.github.specarchitect.speckitten.yml` selects this
+series and feature by default, while `io.github.specarchitect.speckitten.vanilla.yml` skips both.
 Their Flatpak refs are `extended` and `main`, respectively.
 
 | Patch | Content |

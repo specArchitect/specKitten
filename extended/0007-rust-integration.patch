@@ -1,5 +1,5 @@
 diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
-index 5c2bd67..e86fb52 100644
+index d3086ef..b33ca48 100644
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
 @@ -11,6 +11,8 @@ use crate::{

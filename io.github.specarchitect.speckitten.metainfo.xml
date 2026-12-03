@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.specarchitect.speckitten</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>specKitten</name>
+  <summary>Unofficial desktop client for Proton Lumo</summary>
+  <developer_name>specArchitect</developer_name>
+  <description>
+    <p>specKitten is an unofficial desktop client for Proton Lumo, a privacy-first AI assistant. Conversations use Proton's Lumo service; this project is not affiliated with Proton AG.</p>
+    <p>The app embeds the Lumo web experience in a native window with a tray icon, desktop notifications, global Quick Ask, voice input, file uploads through the desktop file picker, and proton-lumo:// deep links. Extended adds extra windows, keyboard shortcuts and appearance improvements.</p>
+  </description>
+  <launchable type="desktop-id">io.github.specarchitect.speckitten.desktop</launchable>
+  <url type="homepage">https://github.com/specArchitect/specKitten</url>
+  <url type="bugtracker">https://github.com/specArchitect/specKitten/issues</url>
+  <releases>
+    <release version="0.5.11" date="2026-12-01"/>
+    <release version="0.5.9" date="2026-11-17"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>lumo-desktop</binary>
+    <mediatype>application/x-xdg-protocol-vnd.proton-lumo</mediatype>
+  </provides>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Main chat window</caption>
+      <!-- TODO: real screenshot needed before any submission; capture from local build -->
+    </screenshot>
+  </screenshots>
+</component>

@@ -1,6 +1,6 @@
 diff --git a/src-tauri/src/ext/secondary_window.rs b/src-tauri/src/ext/secondary_window.rs
 new file mode 100644
-index 0000000..3112be2
+index 0000000..cd7b605
 --- /dev/null
 +++ b/src-tauri/src/ext/secondary_window.rs
 @@ -0,0 +1,192 @@
@@ -115,7 +115,7 @@ index 0000000..3112be2
 +    };
 +
 +    let mut builder = tauri::WebviewWindowBuilder::new(app_handle, &label, start_url)
-+        .title("Lumo: Your Private AI Assistant")
++        .title("specKitten: Your Private AI Assistant")
 +        .inner_size(1200.0, 800.0)
 +        .min_inner_size(480.0, 360.0)
 +        .prevent_overflow();

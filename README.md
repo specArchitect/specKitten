@@ -47,13 +47,18 @@ Set up [Flatpak and Flathub](https://flathub.org/setup), then open a terminal in
 the bundle's folder:
 
 ```bash
-flatpak install --user ./Lumo-0.5.11-extended-0.10.0.flatpak
-flatpak run --branch=extended me.proton.Lumo
+flatpak install --user ./specKitten-0.5.11-extended-0.11.0.flatpak
+flatpak run --branch=extended io.github.specarchitect.speckitten
 ```
 
-For Vanilla, install `Lumo-0.5.11-vanilla-0.10.0.flatpak` instead and launch with
-`flatpak run --branch=main me.proton.Lumo`. Older Vanilla installations do not
-switch channels automatically. Both flavors share app data, not separate profiles.
+For Vanilla, install `specKitten-0.5.11-vanilla-0.11.0.flatpak` instead and launch with
+`flatpak run --branch=main io.github.specarchitect.speckitten`. Both flavors share
+app data, not separate profiles.
+
+The launcher is named **specKitten**. Its configuration and data use
+`io.github.specarchitect.speckitten` subdirectories inside its Flatpak profile.
+It starts with a fresh local profile; previous settings and sessions are not
+imported or deleted. Existing installations and their data are left untouched.
 
 ## Building from source
 
@@ -63,11 +68,11 @@ Extended:
 
 ```bash
 flatpak-builder --user --install-deps-from=flathub --force-clean --install \
-  build-dir me.proton.Lumo.yml
-flatpak run --branch=extended me.proton.Lumo
+  build-dir io.github.specarchitect.speckitten.yml
+flatpak run --branch=extended io.github.specarchitect.speckitten
 ```
 
-For Vanilla, replace the recipe with `me.proton.Lumo.vanilla.yml` and launch with
+For Vanilla, replace the recipe with `io.github.specarchitect.speckitten.vanilla.yml` and launch with
 `--branch=main`. Both recipes live on Git `main`; build them one at a time because
 they share `build-dir`.
 
@@ -94,8 +99,8 @@ enable them with `FLATPAK_ENABLE_SDK_EXT`.
 
 The app does not update itself; install a newer Flatpak bundle to update.
 
-For the exact permissions, see the [Extended](me.proton.Lumo.yml) and
-[Vanilla](me.proton.Lumo.vanilla.yml) recipes.
+For the exact permissions, see the [Extended](io.github.specarchitect.speckitten.yml) and
+[Vanilla](io.github.specarchitect.speckitten.vanilla.yml) recipes.
 
 ## License
 

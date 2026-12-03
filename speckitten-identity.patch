@@ -1,0 +1,183 @@
+--- a/src-tauri/tauri.conf.json
++++ b/src-tauri/tauri.conf.json
+@@ -1,6 +1,6 @@
+ {
+-  "identifier": "me.proton.lumo-app",
++  "identifier": "io.github.specarchitect.speckitten",
+   "mainBinaryName": "lumo-desktop",
+-  "productName": "Lumo",
++  "productName": "specKitten",
+   "version": "0.5.11",
+   "build": {
+@@ -48,5 +48,5 @@
+     ],
+     "category": "Productivity",
+-    "shortDescription": "Lumo: your private assistant",
++    "shortDescription": "specKitten: your private AI assistant",
+     "longDescription": "",
+     "linux": {
+--- a/src-tauri/tauri.linux.conf.json
++++ b/src-tauri/tauri.linux.conf.json
+@@ -1,4 +1,4 @@
+ {
+-  "productName": "lumo",
++  "productName": "specKitten",
+   "bundle": {
+     "linux": {
+--- a/src-tauri/src/settings.rs
++++ b/src-tauri/src/settings.rs
+@@ -11,5 +11,5 @@
+ use tauri::Manager;
+ 
+-pub const KEYCHAIN_SERVICE: &str = "me.proton.lumo-app";
++pub const KEYCHAIN_SERVICE: &str = "io.github.specarchitect.speckitten";
+ 
+ /// The IPC shape the settings page reads and writes. Persisted as [`DeviceSettings`] plus
+--- a/src-tauri/src/main_window.rs
++++ b/src-tauri/src/main_window.rs
+@@ -41,3 +41,3 @@
+-        .title("Lumo: Your Private AI Assistant")
++        .title("specKitten: Your Private AI Assistant")
+         .visible(crate::e2e_testing_enabled())
+         .inner_size(1200.0, 800.0)
+--- a/src-tauri/src/tray.rs
++++ b/src-tauri/src/tray.rs
+@@ -51,5 +51,5 @@
+         None::<&str>,
+     )?;
+-    let about_item = MenuItem::with_id(app, "about", "About Lumo", true, None::<&str>)?;
++    let about_item = MenuItem::with_id(app, "about", "About specKitten", true, None::<&str>)?;
+     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, Some("CmdOrCtrl+Q"))?;
+ 
+@@ -60,5 +60,5 @@
+     let lumo_menu = Submenu::with_items(
+         app,
+-        "Lumo",
++        "specKitten",
+         true,
+         &[
+@@ -140,5 +140,5 @@
+     branded::show(
+         app,
+-        "About Lumo",
++        "About specKitten",
+         format!(
+             "Unofficial Flatpak build {} ({})\nBased on Proton Lumo {}",
+--- a/webview/static/login.html
++++ b/webview/static/login.html
+@@ -4,5 +4,5 @@
+     <meta charset="UTF-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-    <title>Sign in to Lumo</title>
++    <title>Sign in to specKitten</title>
+     <link rel="stylesheet" href="styles/login.css">
+     <script src="scripts/theme.js"></script>
+@@ -12,5 +12,5 @@
+ <main class="login-card">
+     <img src="images/lumo-mark.svg" alt="" class="login-logo" width="56" height="56">
+-    <h1 class="login-title">Lumo</h1>
++    <h1 class="login-title">specKitten</h1>
+     <p class="login-subtitle">Your private AI assistant</p>
+ 
+--- a/webview/static/settings.html
++++ b/webview/static/settings.html
+@@ -4,5 +4,5 @@
+     <meta charset="UTF-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+-    <title>Lumo Settings</title>
++    <title>specKitten Settings</title>
+     <link rel="stylesheet" href="styles/settings.css">
+     <script src="scripts/theme.js"></script>
+@@ -13,5 +13,5 @@
+     <aside class="settings-sidebar">
+         <div class="sidebar-header">
+-            <button class="back-btn" id="back-btn" aria-label="Back to Lumo" title="Back to Lumo">
++            <button class="back-btn" id="back-btn" aria-label="Back to specKitten" title="Back to specKitten">
+                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                     <path d="M15 18l-6-6 6-6"/>
+@@ -33,5 +33,5 @@
+                     <div class="page-header">
+                         <h2 class="page-title">General</h2>
+-                        <p class="page-subtitle">Configure how Lumo behaves on your device.</p>
++                        <p class="page-subtitle">Configure how specKitten behaves on your device.</p>
+                     </div>
+                     <div class="setting-rows">
+@@ -39,5 +39,5 @@
+                             <div class="setting-label">
+                                 <div class="setting-name">Search shortcut</div>
+-                                <div class="setting-hint">Ask Lumo questions from anywhere, instantly.</div>
++                                <div class="setting-hint">Ask specKitten questions from anywhere, instantly.</div>
+                             </div>
+                             <div class="setting-control">
+@@ -67,10 +67,10 @@
+                             <div class="setting-label">
+                                 <div class="setting-name">Launch at startup</div>
+-                                <div class="setting-hint">Open Lumo automatically when you sign in to your computer.</div>
++                                <div class="setting-hint">Open specKitten automatically when you sign in to your computer.</div>
+                             </div>
+                             <div class="setting-control">
+                                 <div class="checkbox-group">
+                                     <input type="checkbox" id="launch-startup">
+-                                    <label for="launch-startup">Launch Lumo when computer starts</label>
++                                    <label for="launch-startup">Launch specKitten when computer starts</label>
+                                 </div>
+                             </div>
+@@ -92,5 +92,5 @@
+                         <div>
+                             <h2 class="page-title">Connectors</h2>
+-                            <p class="page-subtitle">Connect knowledge sources to give Lumo more context in your chats.</p>
++                            <p class="page-subtitle">Connect knowledge sources to give specKitten more context in your chats.</p>
+                         </div>
+                     </div>
+@@ -164,5 +164,5 @@
+                 <div class="privacy-note">
+                     <span>🔒</span>
+-                    <span>Credentials are stored in your OS keychain. Lumo never sends them to the webapp.</span>
++                    <span>Credentials are stored in your OS keychain. specKitten never sends them to the webapp.</span>
+                 </div>
+             </div>
+--- a/src-tauri/src/quick_ask/window.rs
++++ b/src-tauri/src/quick_ask/window.rs
+@@ -37,5 +37,5 @@
+     let main_webview = app_handle
+         .get_webview(main_window::LABEL)
+-        .ok_or_else(|| "Lumo window is not open".to_string())?;
++        .ok_or_else(|| "specKitten window is not open".to_string())?;
+ 
+     let mut target = crate::LUMO_URL
+@@ -46,5 +46,5 @@
+     if current.origin() != target.origin() {
+         main_window::show(&app_handle)?;
+-        return Err("Sign in to Lumo first".to_string());
++        return Err("Sign in to specKitten first".to_string());
+     }
+ 
+@@ -72,5 +72,5 @@
+ pub fn show<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
+     if updater::is_required(app_handle) {
+-        return Err(tauri::Error::Anyhow(anyhow!("Update Lumo to continue")));
++        return Err(tauri::Error::Anyhow(anyhow!("Update specKitten to continue")));
+     }
+     let main_window_was_back = app_handle
+--- a/src-tauri/src/notifications/linux.rs
++++ b/src-tauri/src/notifications/linux.rs
+@@ -16,17 +16,10 @@
+ #[cfg(target_os = "linux")]
+ fn desktop_entry(config: &tauri::Config) -> &str {
+-    // Tauri's DEB/RPM bundler names the desktop file after productName, not
+-    // the bundle identifier. The Linux override deliberately uses lumo.desktop.
+-    config.product_name.as_deref().unwrap_or("Lumo")
++    &config.identifier
+ }
+ 
+ #[cfg(target_os = "linux")]
+ fn icon_name(config: &tauri::Config) -> &str {
+-    // Hicolor icons are named after mainBinaryName (lumo-desktop), independently
+-    // of productName (lumo).
+-    config
+-        .main_binary_name
+-        .as_deref()
+-        .unwrap_or_else(|| desktop_entry(config))
++    &config.identifier
+ }
+ 

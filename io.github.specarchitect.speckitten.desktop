@@ -1,14 +1,13 @@
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=Lumo
+Name=specKitten
 GenericName=Private AI Assistant
-Comment=Lumo: your private assistant
+Comment=specKitten: your private AI assistant
 Exec=lumo-desktop %u
 StartupWMClass=lumo-desktop
-Icon=me.proton.Lumo
+Icon=io.github.specarchitect.speckitten
 Terminal=false
 Categories=Office;Development;
 MimeType=x-scheme-handler/proton-lumo;
 Keywords=lumo;ai;assistant;proton;chat;private;
-X-Flatpak-RenamedFrom=lumo.desktop;

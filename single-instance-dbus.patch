@@ -11,7 +11,7 @@
 -    }));
 +    let builder = builder.plugin(
 +        tauri_plugin_single_instance::Builder::new()
-+            .dbus_id("me.proton.Lumo")
++            .dbus_id("io.github.specarchitect.speckitten")
 +            .callback(|app, _argv, _cwd| {
 +                if let Err(e) = main_window::show(app) {
 +                    warn!("failed to show main window on second launch: {e}");
