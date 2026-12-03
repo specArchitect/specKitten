@@ -1,12 +1,14 @@
 <div align="center">
 
+<img src="branding/speckitten.svg" alt="specKitten logo" width="128" height="128">
+
 # specKitten
 
 (unofficial Lumo Desktop — Extended Edition)
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
-![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)
+![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)
 ![No Electron](https://img.shields.io/badge/no%20Electron-no%20bundled%20Chromium-3fb950)
 
 </div>
@@ -113,8 +115,16 @@ For the exact permissions, see the [Extended](io.github.specarchitect.speckitten
 specKitten's original code and modifications are licensed under
 [GPL-3.0-only](LICENSE), except where otherwise stated.
 
+Copyright (c) 2026 alter.daemon (specArchitect)
+
 Based on [Proton's Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop),
 licensed GPL-3.0-only.
+
+Third-party components retain their own licenses.
+
+The original specKitten logo, application icons and social-preview artwork are
+all rights reserved and are not covered by the code license. For use of the
+specKitten name and artwork, see [Branding and artwork](BRANDING.md).
 
 ## Third-party notices
 

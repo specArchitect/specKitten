@@ -7,6 +7,9 @@
 - **Breaking package identity:** Both flavors use `io.github.specarchitect.speckitten` for packaging, configuration, application data and keychain storage. Install the new package separately; previous settings and sessions are not imported or deleted.
 - Use the exact name **specKitten** in the launcher, app metadata, windows, sign-in page, settings, tray and About dialogs. New bundles use the `specKitten-` filename prefix.
 - Build Extended with `io.github.specarchitect.speckitten.yml` or Vanilla with `io.github.specarchitect.speckitten.vanilla.yml`; desktop metadata, icons and single-instance coordination use the new package namespace.
+- **Both flavors:** Use the Curious Bubble logo for desktop and window icons, theme-aware tray icons and the bundled sign-in, Settings and Quick Ask images.
+- Reissue the Vanilla and Extended 0.11.0 bundles with the new artwork under the same filenames. The replacement bundles have new SHA-256 checksums.
+- Document separate artwork permissions in `BRANDING.md`: original logos and icons are all rights reserved; code remains GPL-3.0-only.
 
 ## [0.10.0] - 2026-12-02
 

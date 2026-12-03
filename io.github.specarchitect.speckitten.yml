@@ -49,6 +49,7 @@ modules:
       - install -Dm644 io.github.specarchitect.speckitten.desktop -t "${FLATPAK_DEST}/share/applications/"
       - install -Dm644 io.github.specarchitect.speckitten.metainfo.xml -t "${FLATPAK_DEST}/share/metainfo/"
       - install -Dm644 LICENSE -t "${FLATPAK_DEST}/share/licenses/io.github.specarchitect.speckitten/"
+      - install -Dm644 BRANDING.md -t "${FLATPAK_DEST}/share/licenses/io.github.specarchitect.speckitten/"
       - install -Dm644 src-tauri/icons/32x32.png "${FLATPAK_DEST}/share/icons/hicolor/32x32/apps/io.github.specarchitect.speckitten.png"
       - install -Dm644 src-tauri/icons/64x64.png "${FLATPAK_DEST}/share/icons/hicolor/64x64/apps/io.github.specarchitect.speckitten.png"
       - install -Dm644 src-tauri/icons/128x128.png "${FLATPAK_DEST}/share/icons/hicolor/128x128/apps/io.github.specarchitect.speckitten.png"
@@ -85,6 +86,15 @@ modules:
         path: extended/0010-connector-refresh.patch
       - type: patch
         path: speckitten-identity.patch
+      - type: dir
+        path: branding/icons
+        dest: src-tauri/icons
+      - type: file
+        path: branding/speckitten.svg
+        dest: webview/static/images
+        dest-filename: lumo-mark.svg
+      - type: file
+        path: BRANDING.md
       - type: file
         path: io.github.specarchitect.speckitten.desktop
       - type: file
