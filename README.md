@@ -120,16 +120,14 @@ specKitten's original code and modifications are licensed under
 
 Copyright (c) 2026 alter.daemon (specArchitect)
 
-Based on [Proton's Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop),
-licensed GPL-3.0-only.
-
-Third-party components retain their own licenses.
-
 The original specKitten logo, application icons and social-preview artwork are
 all rights reserved and are not covered by the code license. For use of the
 specKitten name and artwork, see [Branding and artwork](BRANDING.md).
 
 ## Third-party notices
+
+Based on [Proton's Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop),
+licensed GPL-3.0-only.
 
 specKitten is an independent project, not affiliated with, endorsed by,
 sponsored by, or officially connected to Proton AG or the maintainers of
