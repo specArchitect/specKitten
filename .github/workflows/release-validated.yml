@@ -101,7 +101,7 @@ jobs:
           install -d -m 700 "$XDG_RUNTIME_DIR" "$RELEASE_OUTPUT" "$RELEASE_WORK"
           python3 scripts/release-dependencies.py flatpak flatpak-builder appstream appstream-compose \
             ostree binutils elfutils git patch unzip xz-utils zstd util-linux xvfb xauth \
-            dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
+            dbus dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
           if ! unshare --user --map-root-user true; then
             echo 'The Debian Build container cannot create the user namespaces required by Flatpak.' >&2
             exit 1

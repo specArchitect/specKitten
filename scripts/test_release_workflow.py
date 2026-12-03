@@ -69,6 +69,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn('sudo apt-get install', setup)
         self.assertIn('unshare --user --map-root-user true', setup)
         self.assertIn('dbus-daemon --system --fork --nopidfile', setup)
+        self.assertIn('dbus dbus-x11', setup)
         self.assertLess(setup.index('install -d -m 700'), setup.index('python3 scripts/release-dependencies.py'))
         self.assertEqual(text.count('scripts/release-preflight.py'), 1)
         self.assertLess(text.index('scripts/release-preflight.py'), text.index('for flavor in vanilla extended'))
