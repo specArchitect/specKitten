@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1] - 2026-12-03
+
+### Changed
+
+- Build and test both Flatpak flavors on GitHub before publishing their packages and SHA-256 files. (`20b27d4`)
+- Show live release test and build status in the README instead of static passing labels. (`20b27d4`)
+
 ## [0.11.0] - 2026-12-03
 
 ### Changed

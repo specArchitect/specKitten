@@ -8,7 +8,7 @@
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
-[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.11.0%2Bupstream.0.5.11&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
+[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.11.1%2Bupstream.0.5.11&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
 [![Release](branding/release.svg)](https://github.com/specArchitect/specKitten/releases/latest)
 [![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux-yellow)
