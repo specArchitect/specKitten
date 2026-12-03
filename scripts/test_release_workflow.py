@@ -38,6 +38,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(text.count('contents: write'), 1)
         self.assertGreater(text.index('contents: write'), text.index('  publish:'))
         self.assertEqual(text.count('ref: ${{ github.sha }}'), 3)
+        self.assertEqual(text.count('container: debian:13'), 2)
+        self.assertEqual(text.count('image: debian:13'), 1)
+        self.assertEqual(text.count('options: --privileged'), 1)
+        test, rest = text.split('  test:\n', 1)[1].split('  build:\n', 1)
+        build, publish = rest.split('  publish:\n', 1)
+        self.assertNotIn('--privileged', test + publish)
+        self.assertIn('options: --privileged', build)
+        self.assertEqual(text.count('shell: bash'), 3)
+        self.assertEqual(text.count('test "$ID:$VERSION_ID" = debian:13'), 3)
+        for job in (test, build, publish):
+            self.assertLess(job.index('Prepare Debian job tools'), job.index('actions/checkout@'))
         # runner is available in steps, not in job-level env expressions.
         for job_env in re.findall(r'(?m)^    env:\n((?:      [^\n]*\n)+)', text):
             self.assertNotIn('runner.', job_env)
@@ -48,19 +59,27 @@ class WorkflowTests(unittest.TestCase):
     def test_preflight_once_and_publish_never_rebuilds(self):
         text = (ROOT / '.github/workflows/release-validated.yml').read_text()
         setup = text.split('- name: Install build and isolated QA prerequisites\n', 1)[1].split('- name: Preflight, build and test each flavor once\n', 1)[0]
-        self.assertIn('ppa:flatpak/stable', setup)
+        self.assertNotIn('ppa:', setup)
+        self.assertNotIn('add-apt-repository', setup)
         self.assertIn('appstream appstream-compose', setup)
         self.assertIn('binutils elfutils git patch', setup)
-        self.assertEqual(setup.count('python3 scripts/release-dependencies.py'), 2)
+        self.assertEqual(setup.count('python3 scripts/release-dependencies.py'), 1)
         self.assertNotIn('sudo apt-get install', setup)
+        self.assertIn('unshare --user --map-root-user true', setup)
+        self.assertIn('dbus-daemon --system --fork --nopidfile', setup)
+        self.assertLess(setup.index('install -d -m 700'), setup.index('python3 scripts/release-dependencies.py'))
         self.assertEqual(text.count('scripts/release-preflight.py'), 1)
         self.assertLess(text.index('scripts/release-preflight.py'), text.index('for flavor in vanilla extended'))
         self.assertEqual(text.count('bash scripts/release-build.sh'), 1)
         self.assertEqual(text.count('python3 scripts/release-smoke.py'), 1)
         publish = text.split('  publish:\n', 1)[1]
-        self.assertNotRegex(publish, r'flatpak-builder|release-build|release-smoke|apt-get')
+        self.assertNotRegex(publish, r'flatpak-builder|release-build|release-smoke')
+        self.assertEqual(publish.count('apt-get install'), 1)
         self.assertIn('release-${{ github.run_id }}', publish)
         self.assertIn('release-publish.py publish', publish)
+        self.assertIn('path: ${{ env.RELEASE_OUTPUT }}', publish)
+        self.assertNotIn('${{ runner.temp }}', text)
+        self.assertIn('publish "$RELEASE_OUTPUT"', publish)
 
     def test_hosted_test_job_runs_one_unit_and_full_publication_suite(self):
         text = (ROOT / '.github/workflows/release-validated.yml').read_text().split('  build:\n', 1)[0]
@@ -97,7 +116,7 @@ class WorkflowTests(unittest.TestCase):
         for release_only in (build, publish):
             self.assertIn('if: ' + release_guard, release_only)
         self.assertEqual(text.count('if: ' + release_guard), 2)
-        self.assertNotRegex(test, r'contents: write|apt-get|release-build|release-smoke')
+        self.assertNotRegex(test, r'contents: write|release-build|release-smoke|flatpak-builder')
         readme = (ROOT / 'README.md').read_text()
         self.assertIn('&event=push', readme)
         self.assertIn('does not supply the release badge', readme)
@@ -304,7 +323,7 @@ class DependencyTests(unittest.TestCase):
                 'E: Failed to fetch ' + self.uri + ' 503\n' if len(installs) == 1 else 'installed\n')
         opener = mock.Mock()
         opener.open.side_effect = lambda url, timeout: self.response(url)
-        with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'RUNNER_TEMP': str(self.work)}), \
+        with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'RUNNER_TEMP': str(self.work), 'RELEASE_WORK': str(self.work)}), \
                 mock.patch.object(sys, 'argv', ['release-dependencies.py', 'example']), \
                 mock.patch.object(subprocess, 'run', side_effect=run), \
                 mock.patch.object(subprocess, 'check_output', return_value=self.indexes), \
@@ -324,6 +343,14 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(DEPENDENCIES['source'](item, indexes)['Architecture'], 'i386')
         item['name'] = self.name.replace('_amd64.deb', '_all.deb')
         self.assertEqual(DEPENDENCIES['source'](item, self.indexes)['Architecture'], 'amd64')
+        indexes = (self.indexes.rstrip() + '\nFilename: /cache/old\n\n' +
+                   self.indexes.rstrip() + '\nFilename: /cache/selected\n')
+        record = ('Filename: pool/main/e/example/' + self.name + '\nSize: ' + str(self.item['size']) +
+                  '\nSHA256: ' + self.item['sha256'] + '\n\n')
+        def contents(args, **kwargs):
+            return record if args[-1] == '/cache/selected' else record.replace(self.item['sha256'], '0' * 64)
+        with mock.patch.object(subprocess, 'check_output', side_effect=contents):
+            self.assertEqual(DEPENDENCIES['source'](self.item, indexes)['Filename'], '/cache/selected')
         with mock.patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '')) as run, \
                 mock.patch.object(os, 'getuid', return_value=1000):
             DEPENDENCIES['apt'](['install', 'example'])
@@ -353,6 +380,18 @@ class DependencyTests(unittest.TestCase):
         with mock.patch.dict(install.__globals__, {'apt': apt, 'response': self.response}), \
                 mock.patch.object(subprocess, 'check_output', return_value=self.indexes), \
                 mock.patch.object(subprocess, 'run', side_effect=copy), mock.patch.object(sys, 'stdout', io.StringIO()):
+            install(['example'], self.work)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(list(self.work.iterdir()), [])
+        calls.clear()
+        def root_copy(args, **kwargs):
+            self.assertEqual(args[:2], ['install', '--mode=0644'])
+            self.assertEqual(Path(args[-2]).read_bytes(), self.content)
+            return subprocess.CompletedProcess(args, 0)
+        with mock.patch.dict(install.__globals__, {'apt': apt, 'response': self.response}), \
+                mock.patch.object(subprocess, 'check_output', return_value=self.indexes), \
+                mock.patch.object(subprocess, 'run', side_effect=root_copy), \
+                mock.patch.object(os, 'getuid', return_value=0), mock.patch.object(sys, 'stdout', io.StringIO()):
             install(['example'], self.work)
         self.assertEqual(len(calls), 3)
         self.assertEqual(list(self.work.iterdir()), [])
@@ -389,6 +428,17 @@ class DependencyTests(unittest.TestCase):
         for url in ('http://launchpad.net/file', 'https://launchpad.net.evil.invalid/file', 'https://localhost/file'):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 DEPENDENCIES['check_url'](url)
+        item = {**self.item, 'uri': 'http://deb.debian.org/debian/pool/main/e/example/' + self.name,
+                'source': {'Origin': 'Debian', 'Label': 'Debian'}}
+        self.assertEqual(DEPENDENCIES['alternatives'](item), [
+            'https://deb.debian.org/debian/pool/main/e/example/' + self.name,
+            'https://ftp.debian.org/debian/pool/main/e/example/' + self.name])
+        item['uri'] = item['uri'].replace('/debian/', '/debian-security/')
+        self.assertEqual(DEPENDENCIES['alternatives'](item), [
+            'https://deb.debian.org/debian-security/pool/main/e/example/' + self.name,
+            'https://security.debian.org/debian-security/pool/main/e/example/' + self.name])
+        with self.assertRaises(ValueError):
+            DEPENDENCIES['alternatives']({**item, 'source': {'Origin': 'Unknown'}})
 
     def test_wrong_version_architecture_or_foreign_publication_is_rejected(self):
         alternate = DEPENDENCIES['alternatives']

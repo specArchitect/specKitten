@@ -25,7 +25,18 @@ jobs:
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.event.deleted == false) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-22.04
+    container: debian:13
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Prepare Debian job tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates python3 gh
+          cat /etc/os-release
+          . /etc/os-release
+          test "$ID:$VERSION_ID" = debian:13
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         id: checkout
         with:
@@ -51,9 +62,22 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.event.deleted == false
     needs: test
     runs-on: ubuntu-22.04
+    container:
+      image: debian:13
+      options: --privileged
+    defaults:
+      run:
+        shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Prepare Debian job tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates python3 gh
+          cat /etc/os-release
+          . /etc/os-release
+          test "$ID:$VERSION_ID" = debian:13
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
@@ -64,14 +88,19 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/release-runtime"
           printf 'RELEASE_OUTPUT=%s\nRELEASE_WORK=%s\nXDG_RUNTIME_DIR=%s\n' \
             "$RELEASE_OUTPUT" "$RELEASE_WORK" "$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
-          sudo apt-get update
-          python3 scripts/release-dependencies.py software-properties-common
-          sudo add-apt-repository --yes --no-update ppa:flatpak/stable
-          sudo apt-get update
-          python3 scripts/release-dependencies.py flatpak flatpak-builder appstream appstream-compose \
-            ostree binutils elfutils git patch unzip xz-utils zstd xvfb xauth \
-            dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
           install -d -m 700 "$XDG_RUNTIME_DIR" "$RELEASE_OUTPUT" "$RELEASE_WORK"
+          python3 scripts/release-dependencies.py flatpak flatpak-builder appstream appstream-compose \
+            ostree binutils elfutils git patch unzip xz-utils zstd util-linux xvfb xauth \
+            dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
+          if ! unshare --user --map-root-user true; then
+            echo 'The Debian Build container cannot create the user namespaces required by Flatpak.' >&2
+            exit 1
+          fi
+          install -d /run/dbus
+          dbus-uuidgen --ensure
+          if ! test -S /run/dbus/system_bus_socket; then
+            dbus-daemon --system --fork --nopidfile
+          fi
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           dbus-run-session -- flatpak-builder --user --assumeyes --install-deps-from=flathub --install-deps-only \
             build-dir io.github.specarchitect.speckitten.yml
@@ -87,17 +116,17 @@ jobs:
           done
           SH
       - name: Keep the tested bundles for Publish
-        if: always()
+        if: ${{ always() && env.RELEASE_OUTPUT != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/release/*.flatpak
-            ${{ runner.temp }}/release/*.sha256
-            ${{ runner.temp }}/release/release-*.json
-            ${{ runner.temp }}/release/sandbox-*.json
-            ${{ runner.temp }}/release/*.log
-            ${{ runner.temp }}/release/*.png
+            ${{ env.RELEASE_OUTPUT }}/*.flatpak
+            ${{ env.RELEASE_OUTPUT }}/*.sha256
+            ${{ env.RELEASE_OUTPUT }}/release-*.json
+            ${{ env.RELEASE_OUTPUT }}/sandbox-*.json
+            ${{ env.RELEASE_OUTPUT }}/*.log
+            ${{ env.RELEASE_OUTPUT }}/*.png
           if-no-files-found: warn
           overwrite: true
 
@@ -106,9 +135,21 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.event.deleted == false
     needs: [test, build]
     runs-on: ubuntu-22.04
+    container: debian:13
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write
     steps:
+      - name: Prepare Debian job tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates python3 gh
+          cat /etc/os-release
+          . /etc/os-release
+          test "$ID:$VERSION_ID" = debian:13
+          printf 'RELEASE_OUTPUT=%s/release\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
@@ -116,8 +157,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-${{ github.run_id }}
-          path: ${{ runner.temp }}/release
+          path: ${{ env.RELEASE_OUTPUT }}
       - name: Publish and verify the exact tested packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release-publish.py publish "$RUNNER_TEMP/release"
+        run: python3 scripts/release-publish.py publish "$RELEASE_OUTPUT"

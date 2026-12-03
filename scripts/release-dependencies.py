@@ -25,7 +25,8 @@ def check_url(url):
     parsed = urlsplit(url)
     if (parsed.scheme != 'https' or parsed.username or parsed.password or parsed.port not in (None, 443)
             or parsed.hostname not in ('api.launchpad.net', 'launchpad.net', 'launchpadlibrarian.net',
-                                       'archive.ubuntu.com', 'security.ubuntu.com')):
+                                       'archive.ubuntu.com', 'security.ubuntu.com',
+                                       'deb.debian.org', 'security.debian.org', 'ftp.debian.org')):
         raise ValueError('fallback must use an official HTTPS source')
 
 
@@ -67,7 +68,24 @@ def source(item, text):
             matches.append(fields)
     if not matches:
         raise ValueError('failed package has no matching authenticated APT index')
-    return max(matches, key=lambda fields: len(fields['Repo-URI']))
+    matches.sort(key=lambda fields: len(fields['Repo-URI']), reverse=True)
+    if len(matches) == 1:
+        return matches[0]
+    # Several suites may share one archive base. Select the index containing
+    # this exact planned file, not whichever suite APT happened to list first.
+    for index in matches:
+        try:
+            contents = subprocess.check_output(['/usr/lib/apt/apt-helper', 'cat-file', index['Filename']],
+                                               text=True, timeout=60)
+        except (KeyError, OSError, subprocess.SubprocessError):
+            raise ValueError('cannot inspect the authenticated APT index') from None
+        for paragraph in contents.split('\n\n'):
+            record = dict(line.split(': ', 1) for line in paragraph.splitlines()
+                          if line.startswith(('Filename: ', 'SHA256: ', 'Size: ')))
+            if (unquote(index['Repo-URI'] + record.get('Filename', '')) == unquote(item['uri'])
+                    and record.get('SHA256') == item['sha256'] and record.get('Size') == str(item['size'])):
+                return index
+    raise ValueError('no authenticated APT index matches the exact download size/SHA-256')
 
 
 def alternatives(item):
@@ -138,6 +156,12 @@ def alternatives(item):
             raise ValueError('unrecognized Ubuntu archive package path')
         return [f'https://{host}{uri.path}' for host in ('archive.ubuntu.com', 'security.ubuntu.com')
                 if f'https://{host}{uri.path}' != item['uri']]
+    if uri.hostname in ('deb.debian.org', 'security.debian.org', 'ftp.debian.org'):
+        if (item['source'].get('Origin') not in ('Debian', 'Debian Backports') or '..' in uri.path.split('/')
+                or not uri.path.startswith(('/debian/pool/', '/debian-security/pool/'))):
+            raise ValueError('unrecognized Debian archive package path')
+        hosts = ('deb.debian.org', 'security.debian.org') if uri.path.startswith('/debian-security/') else ('deb.debian.org', 'ftp.debian.org')
+        return [f'https://{host}{uri.path}' for host in hosts if f'https://{host}{uri.path}' != item['uri']]
     raise ValueError('no authoritative alternate is configured for this package source')
 
 
@@ -204,7 +228,6 @@ def install(packages, scratch):
             failures.append(files[uri]['name'] + ': recovery blocked: ' + str(error))
     with tempfile.TemporaryDirectory(prefix='release-apt-', dir=scratch) as temporary:
         directory = Path(temporary)
-        directory.chmod(0o755)  # Public packages must remain readable by APT's _apt user.
         recovered = []
         with ThreadPoolExecutor(max_workers=4) as executor:
             jobs = [(uri, executor.submit(recover, files[uri], directory)) for uri in ready]
@@ -218,7 +241,7 @@ def install(packages, scratch):
         for filename in recovered:
             # Keep normal APT repository authentication even on the recovered path;
             # explicit local-file installs would instead trust the file implicitly.
-            subprocess.run(['sudo', 'install', '--mode=0644', filename,
+            subprocess.run(([] if os.getuid() == 0 else ['sudo']) + ['install', '--mode=0644', filename,
                             '/var/cache/apt/archives/' + Path(filename).name], check=True, timeout=30)
         if apt(['install', *packages]).returncode:
             raise RuntimeError('APT installation still failed after verified source recovery')
@@ -228,7 +251,7 @@ if __name__ == '__main__':
     try:
         if os.environ.get('GITHUB_ACTIONS') != 'true':
             raise RuntimeError('prerequisite installation is restricted to the hosted release runner')
-        scratch = Path(os.environ['RUNNER_TEMP'])
+        scratch = Path(os.environ.get('RELEASE_WORK') or os.environ['RUNNER_TEMP'])
         checkout = Path(__file__).resolve().parents[1]
         if (scratch.is_symlink() or not scratch.is_dir() or scratch.stat().st_uid != os.getuid()
                 or scratch.resolve().is_relative_to(checkout)):
