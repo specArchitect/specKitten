@@ -8,7 +8,11 @@
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
-![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)
+![Tests](https://img.shields.io/badge/tests-passing-brightgreen "Latest locally verified tests")
+![Build](https://img.shields.io/badge/build-passing-brightgreen "Latest locally verified Vanilla and Extended builds")
+[![Release](https://img.shields.io/badge/release-v0.11.0-blue)](https://github.com/specArchitect/specKitten/releases/tag/v0.11.0)
+[![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Linux-yellow)
 ![No Electron](https://img.shields.io/badge/no%20Electron-no%20bundled%20Chromium-3fb950)
 
 </div>
