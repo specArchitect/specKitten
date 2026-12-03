@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -45,6 +46,11 @@ def badge(label):
 '''
 
 
+def workflow_badge(tag):
+    workflow = 'https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml'
+    return f'[![Tests and build]({workflow}/badge.svg?branch={quote(tag, safe="")}&event=push)]({workflow})'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -56,11 +62,21 @@ def main():
         values = metadata(root)
         path = root / 'branding/release.svg'
         expected = badge(values['label'])
+        readme = root / 'README.md'
+        text = readme.read_text(encoding='utf-8')
+        pattern = r'^\[!\[Tests and build\].*$'
+        lines = re.findall(pattern, text, re.M)
+        status = workflow_badge(values['tag'])
+        if len(lines) != 1:
+            raise ValueError('README must contain exactly one live Tests and build workflow badge')
         if args.write:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(expected, encoding='utf-8')
+            readme.write_text(re.sub(pattern, lambda _: status, text, flags=re.M), encoding='utf-8')
         elif args.check and (not path.is_file() or path.read_text(encoding='utf-8') != expected):
             raise ValueError('release badge is stale; run python3 scripts/release-metadata.py --write')
+        elif args.check and (lines != [status] or re.search(r'img\.shields\.io/badge/(tests|build)-passing', text)):
+            raise ValueError('workflow badge is stale or static; run python3 scripts/release-metadata.py --write')
     except (OSError, ValueError, ET.ParseError) as error:
         parser.exit(1, f'release metadata: {error}\n')
     print(json.dumps(values))

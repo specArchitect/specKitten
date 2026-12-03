@@ -8,13 +8,20 @@
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
-![Tests](https://img.shields.io/badge/tests-passing-brightgreen "Latest locally verified tests")
-![Build](https://img.shields.io/badge/build-passing-brightgreen "Latest locally verified Vanilla and Extended builds")
+[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.11.0%2Bupstream.0.5.11&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
 [![Release](branding/release.svg)](https://github.com/specArchitect/specKitten/releases/latest)
 [![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux-yellow)
 
 </div>
+
+The live status badge reports the tagged release's **Test -> Build -> Publish**
+workflow. It builds and tests both flavors before publishing those same packages;
+ordinary commits do not start release jobs. No run means no passing claim.
+
+A manual **Run workflow** on `main` runs only the metadata unit test and offline
+publication suite. It skips release-source checks, builds and publishing, and
+does not supply the release badge's status.
 
 ---
 
