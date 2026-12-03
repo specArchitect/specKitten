@@ -31,20 +31,20 @@ They also share two key additions:
 
 | Shared feature | What you get |
 |---|---|
-| Security hardening | Sandbox isolation without broad home-folder access or host-command spawning. Share files through desktop pickers; the upstream self-updater is disabled. |
-| A desktop toolbox, included | Git, GCC, Make and Python 3 available out of the box inside the sandbox, with optional SDK extensions for Node 24 and Rust. |
+| **Security hardening** | Sandbox isolation without broad home-folder access or host-command spawning. Share files through desktop pickers; the upstream self-updater is disabled. |
+| **A desktop toolbox, included** | Git, GCC, Make and Python 3 available out of the box inside the sandbox, with optional SDK extensions for Node 24 and Rust. |
 
 Choose **Extended** (the default) for the extras below, or **Vanilla** for
 Proton's original interface with the same Flatpak sandbox.
 
 | Extended feature | What you get |
 |---|---|
-| More windows | Open another Lumo window with `Ctrl+N`. All windows share your signed-in account. |
-| Menus that stay in reach | Always-visible File, View, Window and Help menus, with reload, zoom, fullscreen and minimize controls. |
-| Keyboard-friendly navigation | Panels: `Alt+B` / `Alt+F`. New chat: `Alt+N`. Incognito: `Alt+G`. Model chooser: `Alt+M`. Work stream: `Alt+R`. Web settings: `Ctrl+Shift+,`. |
-| Steer the conversation | `Ctrl+Enter` sends your message—or stops the current reply, then sends your follow-up. |
-| A cleaner canvas | Square corners, slim scrollbars and the repeated “Lumo can make mistakes” reminder hidden. |
-| Quick Ask, front and center | A prompt near the center of your screen. Tiling window managers may need a floating rule. |
+| **More windows** | Open another Lumo window with `Ctrl+N`. All windows share your signed-in account. |
+| **Menus that stay in reach** | Always-visible File, View, Window and Help menus, with reload, zoom, fullscreen and minimize controls. |
+| **Keyboard-friendly navigation** | Panels: `Alt+B` / `Alt+F`. New chat: `Alt+N`. Incognito: `Alt+G`. Model chooser: `Alt+M`. Work stream: `Alt+R`. Web settings: `Ctrl+Shift+,`. |
+| **Steer the conversation** | `Ctrl+Enter` sends your message—or stops the current reply, then sends your follow-up. |
+| **A cleaner canvas** | Square corners, slim scrollbars and the repeated “Lumo can make mistakes” reminder hidden. |
+| **Quick Ask, front and center** | A prompt near the center of your screen. Tiling window managers may need a floating rule. |
 
 ## Installation
 
