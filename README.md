@@ -24,6 +24,8 @@ Lumo with a desktop toolbox, not free rein over your computer. Built-in
 development tools stay inside a Flatpak sandbox; Extended adds extra windows,
 shortcuts and a cleaner look.
 
+More features to come.
+
 ## Features
 
 Both flavors include a tray icon, desktop notifications and Quick Ask.
