@@ -4,6 +4,7 @@
 from pathlib import Path
 import importlib
 import io
+import hashlib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib import request
 import unittest
 from unittest import mock
 
@@ -19,6 +21,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT = runpy.run_path(str(ROOT / 'scripts/release-preflight.py'))
 SMOKE = runpy.run_path(str(ROOT / 'scripts/release-smoke.py'))
+DEPENDENCIES = runpy.run_path(str(ROOT / 'scripts/release-dependencies.py'))
 
 
 class WorkflowTests(unittest.TestCase):
@@ -48,6 +51,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('ppa:flatpak/stable', setup)
         self.assertIn('appstream appstream-compose', setup)
         self.assertIn('binutils elfutils git patch', setup)
+        self.assertEqual(setup.count('python3 scripts/release-dependencies.py'), 2)
+        self.assertNotIn('sudo apt-get install', setup)
         self.assertEqual(text.count('scripts/release-preflight.py'), 1)
         self.assertLess(text.index('scripts/release-preflight.py'), text.index('for flavor in vanilla extended'))
         self.assertEqual(text.count('bash scripts/release-build.sh'), 1)
@@ -240,6 +245,197 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(sum('--show-manifest' in call for call in self.calls), 2)
         self.assertFalse(any(call[:2] == ('flatpak', 'run') for call in self.calls))
         self.assertIn('SDK toolchain/sandbox:', self.output.getvalue())
+
+
+class DependencyTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='release-source-test-')
+        self.addCleanup(self.temp.cleanup)
+        self.work = Path(self.temp.name)
+        self.content = b'exact package selected by authenticated APT'
+        self.name = 'example_1.2-1~22.04.1_amd64.deb'
+        self.uri = 'https://ppa.launchpadcontent.net/example/tools/ubuntu/pool/main/e/example/' + self.name
+        self.line = f"'{self.uri}' {self.name} {len(self.content)} SHA256:{hashlib.sha256(self.content).hexdigest()}\n"
+        self.item = DEPENDENCIES['manifest'](self.line)[self.uri]
+        self.indexes = 'Trusted: yes\nRepo-URI: https://ppa.launchpadcontent.net/example/tools/ubuntu/\nCodename: jammy\nArchitecture: amd64\n'
+        self.item['source'] = DEPENDENCIES['source'](self.item, self.indexes)
+        self.api = 'https://api.launchpad.net/devel/~example/+archive/ubuntu/tools'
+        self.entry = dict(binary_package_name='example', binary_package_version='1.2-1~22.04.1',
+                          distro_arch_series_link='https://api.launchpad.net/devel/ubuntu/jammy/amd64',
+                          archive_link=self.api, self_link=self.api + '/+binarypub/123', status='Published')
+
+    def response(self, url):
+        if url.startswith(self.api + '?'):
+            self.assertIn('version=1.2-1~22.04.1', url)
+            self.assertIn('binary_name=example', url)
+            self.assertNotIn('status=', url)
+            return io.BytesIO(json.dumps({'entries': [self.entry]}).encode())
+        if url == self.api + '/+binarypub/123?ws.op=binaryFileUrls&include_meta=true':
+            return io.BytesIO(json.dumps([{'url': 'https://launchpad.net/~example/+archive/ubuntu/tools/+files/' + self.name,
+                                          'size': self.item['size'], 'sha256': self.item['sha256']}]).encode())
+        self.assertEqual(url, 'https://launchpad.net/~example/+archive/ubuntu/tools/+files/' + self.name)
+        return io.BytesIO(self.content)
+
+    def test_strong_frozen_manifest_rejects_weak_hash_paths_and_duplicates(self):
+        self.assertEqual(self.item['sha256'], hashlib.sha256(self.content).hexdigest())
+        for line in (self.line.replace('SHA256:', 'MD5Sum:'), self.line.replace(self.name + ' ', '../bad.deb '),
+                     self.line + self.line, self.line.replace(str(len(self.content)) + ' SHA256:', '0 SHA256:')):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                DEPENDENCIES['manifest'](line)
+
+    def test_primary_success_does_not_call_alternate_sources(self):
+        install = DEPENDENCIES['install']
+        results = [subprocess.CompletedProcess([], 0, self.line), subprocess.CompletedProcess([], 0, 'installed')]
+        with mock.patch.dict(install.__globals__, {'apt': mock.Mock(side_effect=results),
+                                                  'recover': mock.Mock(side_effect=AssertionError('unexpected fallback'))}):
+            install(['example'], self.work)
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_hosted_cli_runs_complete_fallback_without_shadowing_source_lookup(self):
+        installs = []
+        def run(args, **kwargs):
+            if '--print-uris' in args:
+                return subprocess.CompletedProcess(args, 0, self.line)
+            if args[:2] == ['sudo', 'install']:
+                self.assertEqual(Path(args[-2]).read_bytes(), self.content)
+                return subprocess.CompletedProcess(args, 0, '')
+            installs.append(args)
+            return subprocess.CompletedProcess(args, 100 if len(installs) == 1 else 0,
+                'E: Failed to fetch ' + self.uri + ' 503\n' if len(installs) == 1 else 'installed\n')
+        opener = mock.Mock()
+        opener.open.side_effect = lambda url, timeout: self.response(url)
+        with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'RUNNER_TEMP': str(self.work)}), \
+                mock.patch.object(sys, 'argv', ['release-dependencies.py', 'example']), \
+                mock.patch.object(subprocess, 'run', side_effect=run), \
+                mock.patch.object(subprocess, 'check_output', return_value=self.indexes), \
+                mock.patch.object(request, 'build_opener', return_value=opener), \
+                mock.patch.object(sys, 'stdout', io.StringIO()):
+            runpy.run_path(str(ROOT / 'scripts/release-dependencies.py'), run_name='__main__')
+        self.assertEqual(len(installs), 2)
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_authenticated_index_boundaries_and_normal_apt_trust_are_preserved(self):
+        for text in (self.indexes.replace('Trusted: yes', 'Trusted: no'),
+                     self.indexes.replace('/tools/ubuntu/', '/tools/ubuntu-other/'), ''):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                DEPENDENCIES['source'](self.item, text)
+        indexes = self.indexes + '\n' + self.indexes.replace('Architecture: amd64', 'Architecture: i386')
+        item = {**self.item, 'name': self.name.replace('_amd64.deb', '_i386.deb')}
+        self.assertEqual(DEPENDENCIES['source'](item, indexes)['Architecture'], 'i386')
+        item['name'] = self.name.replace('_amd64.deb', '_all.deb')
+        self.assertEqual(DEPENDENCIES['source'](item, self.indexes)['Architecture'], 'amd64')
+        with mock.patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '')) as run, \
+                mock.patch.object(os, 'getuid', return_value=1000):
+            DEPENDENCIES['apt'](['install', 'example'])
+        args = run.call_args.args[0]
+        self.assertIn('APT::Get::AllowUnauthenticated=false', args)
+        self.assertIn('Acquire::AllowInsecureRepositories=false', args)
+        self.assertIn('Acquire::AllowDowngradeToInsecureRepositories=false', args)
+        self.assertIn('Acquire::ForceHash=sha256', args)
+        self.assertIn('Dir::Cache::archives=/var/cache/apt/archives/', args)
+
+    def test_general_ppa_recovery_checks_exact_content_then_uses_apt(self):
+        install = DEPENDENCIES['install']
+        calls = []
+        def apt(args):
+            calls.append(args)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess([], 0, self.line)
+            if len(calls) == 2:
+                return subprocess.CompletedProcess([], 100, 'E: Failed to fetch ' + self.uri + ' 503 Service Unavailable\n')
+            self.assertEqual(args, ['install', 'example'])
+            return subprocess.CompletedProcess([], 0, 'installed exact package')
+        def copy(args, **kwargs):
+            self.assertEqual(args[:3], ['sudo', 'install', '--mode=0644'])
+            self.assertEqual(Path(args[3]).read_bytes(), self.content)
+            self.assertEqual(args[4], '/var/cache/apt/archives/' + self.name)
+            return subprocess.CompletedProcess(args, 0)
+        with mock.patch.dict(install.__globals__, {'apt': apt, 'response': self.response}), \
+                mock.patch.object(subprocess, 'check_output', return_value=self.indexes), \
+                mock.patch.object(subprocess, 'run', side_effect=copy), mock.patch.object(sys, 'stdout', io.StringIO()):
+            install(['example'], self.work)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_solver_authentication_and_unplanned_failures_never_fallback(self):
+        install = DEPENDENCIES['install']
+        for error in ('unmet dependencies', 'E: Failed to fetch https://unknown.invalid/file 503',
+                      'E: Failed to fetch ' + self.uri + '\nWARNING: packages cannot be authenticated'):
+            results = [subprocess.CompletedProcess([], 0, self.line), subprocess.CompletedProcess([], 100, error)]
+            with self.subTest(error=error), mock.patch.dict(install.__globals__, {
+                    'apt': mock.Mock(side_effect=results), 'recover': mock.Mock(side_effect=AssertionError('unsafe fallback'))}):
+                with self.assertRaisesRegex(RuntimeError, 'outside recoverable'):
+                    install(['example'], self.work)
+
+    def test_corrupt_truncated_and_oversized_downloads_are_removed(self):
+        recover = DEPENDENCIES['recover']
+        for payload in (self.content[:-1], self.content + b'x', b'x' * len(self.content)):
+            with self.subTest(payload=payload), mock.patch.dict(recover.__globals__, {
+                    'alternatives': lambda item: ['https://launchpadlibrarian.net/package.deb'],
+                    'response': lambda url: io.BytesIO(payload)}):
+                with self.assertRaisesRegex(RuntimeError, 'signed APT'):
+                    recover(self.item, self.work)
+                self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_ubuntu_sources_use_official_mirrors_and_reject_unknown_sources(self):
+        item = {**self.item, 'uri': 'http://azure.archive.ubuntu.com/ubuntu/pool/main/e/example/' + self.name,
+                'source': {'Origin': 'Ubuntu', 'Label': 'Ubuntu'}}
+        self.assertEqual(DEPENDENCIES['alternatives'](item), [
+            'https://archive.ubuntu.com/ubuntu/pool/main/e/example/' + self.name,
+            'https://security.ubuntu.com/ubuntu/pool/main/e/example/' + self.name])
+        for uri in ('https://mirror.invalid/ubuntu/pool/package.deb', 'https://user:secret@archive.ubuntu.com/ubuntu/pool/package.deb'):
+            with self.subTest(uri=uri), self.assertRaises(ValueError):
+                DEPENDENCIES['alternatives']({**item, 'uri': uri})
+        for url in ('http://launchpad.net/file', 'https://launchpad.net.evil.invalid/file', 'https://localhost/file'):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                DEPENDENCIES['check_url'](url)
+
+    def test_wrong_version_architecture_or_foreign_publication_is_rejected(self):
+        alternate = DEPENDENCIES['alternatives']
+        for field, value in (('binary_package_version', '2.0'), ('distro_arch_series_link', 'https://api.launchpad.net/devel/ubuntu/jammy/arm64'),
+                             ('self_link', 'https://untrusted.invalid/+binarypub/123')):
+            entry = {**self.entry, field: value}
+            with self.subTest(field=field), mock.patch.dict(alternate.__globals__, {
+                    'response': lambda url: io.BytesIO(json.dumps({'entries': [entry]}).encode())}):
+                with self.assertRaises(ValueError):
+                    alternate(self.item)
+
+    def test_original_file_metadata_must_match_apt_not_replace_its_hash(self):
+        alternate = DEPENDENCIES['alternatives']
+        def wrong_hash(url):
+            if url.startswith(self.api + '?'):
+                return self.response(url)
+            return io.BytesIO(json.dumps([{'url': 'https://launchpad.net/~example/+archive/ubuntu/tools/+files/' + self.name,
+                                          'size': self.item['size'], 'sha256': '0' * 64}]).encode())
+        with mock.patch.dict(alternate.__globals__, {'response': wrong_hash}):
+            with self.assertRaisesRegex(ValueError, 'disagrees with signed APT'):
+                alternate(self.item)
+        self.entry['status'] = 'Superseded'
+        with mock.patch.dict(alternate.__globals__, {'response': self.response}):
+            self.assertEqual(len(alternate(self.item)), 1)
+        self.entry['status'] = 'Deleted'
+        with mock.patch.dict(alternate.__globals__, {'response': self.response}):
+            with self.assertRaisesRegex(ValueError, 'no matching original file'):
+                alternate(self.item)
+
+    def test_all_independent_recovery_failures_finish_before_install_is_blocked(self):
+        install = DEPENDENCIES['install']
+        other_uri = self.uri.replace('example_', 'other_')
+        other_line = self.line.replace(self.uri, other_uri).replace(' ' + self.name + ' ', ' other_1.2-1~22.04.1_amd64.deb ')
+        calls = []
+        def recover(item, directory):
+            calls.append(item['name'])
+            raise RuntimeError('source unavailable for ' + item['name'])
+        results = [subprocess.CompletedProcess([], 0, self.line + other_line),
+                   subprocess.CompletedProcess([], 100, f'E: Failed to fetch {self.uri} 503\nE: Failed to fetch {other_uri} 503\n')]
+        with mock.patch.dict(install.__globals__, {'apt': mock.Mock(side_effect=results), 'recover': recover}), \
+                mock.patch.object(subprocess, 'check_output', return_value=self.indexes):
+            with self.assertRaises(RuntimeError) as caught:
+                install(['example', 'other'], self.work)
+        self.assertEqual(len(calls), 2)
+        self.assertIn(self.name, str(caught.exception))
+        self.assertIn('other_1.2-1~22.04.1_amd64.deb', str(caught.exception))
+        self.assertEqual(list(self.work.iterdir()), [])
 
 
 class SmokeSafetyTests(unittest.TestCase):

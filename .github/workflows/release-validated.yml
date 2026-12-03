@@ -65,10 +65,10 @@ jobs:
           printf 'RELEASE_OUTPUT=%s\nRELEASE_WORK=%s\nXDG_RUNTIME_DIR=%s\n' \
             "$RELEASE_OUTPUT" "$RELEASE_WORK" "$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends software-properties-common
+          python3 scripts/release-dependencies.py software-properties-common
           sudo add-apt-repository --yes --no-update ppa:flatpak/stable
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream appstream-compose \
+          python3 scripts/release-dependencies.py flatpak flatpak-builder appstream appstream-compose \
             ostree binutils elfutils git patch unzip xz-utils zstd xvfb xauth \
             dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
           install -d -m 700 "$XDG_RUNTIME_DIR" "$RELEASE_OUTPUT" "$RELEASE_WORK"
