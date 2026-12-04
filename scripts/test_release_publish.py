@@ -179,11 +179,15 @@ class ReleasePublishTests(unittest.TestCase):
             self.list_reads += 1
             if self.fail_list:
                 raise subprocess.CalledProcessError(1, args, stderr='must not be printed')
-            output = json.dumps(self.releases) if self.list_raw is UNSET else self.list_raw
-        elif args == ['gh', 'release', 'create', TAG, '--repo', REPO, '--verify-tag', '--draft',
-                      '--title', TITLE, '--notes-file', '-']:
+            visible = [] if getattr(self, 'hide_created_from_list', False) else self.releases
+            output = json.dumps(visible) if self.list_raw is UNSET else self.list_raw
+        elif args == ['gh', 'api', '--method', 'POST', f'repos/{REPO}/releases', '--input', '-']:
             self.assertFalse(any(item['tag_name'] in (TAG, LEGACY) for item in self.releases))
-            self.releases.append(release(body=input))
+            payload = json.loads(input)
+            self.assertEqual(payload, {'tag_name': TAG, 'target_commitish': self.head,
+                                      'name': TITLE, 'body': notes(), 'draft': True, 'prerelease': False})
+            self.releases.append(release(body=payload['body']))
+            output = json.dumps(getattr(self, 'create_reply', self.releases[-1]))
         elif args == ['gh', 'api', f'repos/{REPO}/releases/17']:
             current, = [item for item in self.releases if item['id'] == 17]
             if self.fail_readback and current['draft'] is False:
@@ -194,6 +198,8 @@ class ReleasePublishTests(unittest.TestCase):
             self.assertTrue(current['draft'] and not current['immutable'], 'Never mutate a published release')
             payload = json.loads(input)
             self.assertLessEqual(set(payload), {'name', 'body', 'tag_name', 'draft', 'prerelease'})
+            if 'tag_name' not in payload:
+                current['tag_name'] = 'untagged-server-placeholder'
             current.update(payload)
             if payload['draft'] is False and self.corrupt_after_publish:
                 self.assets[0]['digest'] = 'sha256:' + '0' * 64
@@ -315,13 +321,18 @@ class ReleasePublishTests(unittest.TestCase):
                     publish.check_public_text(self.root)
 
     def test_new_release_publishes_only_after_notes_and_all_assets_are_verified(self):
+        self.hide_created_from_list = True
         status, output, error = self.invoke()
         self.assertEqual(status, 0, error)
         self.assertIn('Published release verified', output)
         self.assertEqual(self.releases, [release(draft=False)])
         self.assertEqual({item['name'] for item in self.assets}, set(self.expected))
         mutations = self.mutations()
-        self.assertEqual([args[1:3] for args in mutations], [['release', 'create'], ['release', 'upload'], ['api', '--method']])
+        self.assertEqual([args[1:3] for args in mutations], [['api', '--method'], ['release', 'upload'], ['api', '--method']])
+        self.assertEqual(self.list_reads, 1, 'Creation must use its returned ID, not rediscover the draft via a list')
+        for args, value in self.calls:
+            if args[:4] == ['gh', 'api', '--method', 'PATCH']:
+                self.assertEqual(json.loads(value)['tag_name'], TAG)
         publish_index = next(i for i, (args, value) in enumerate(self.calls)
                              if value and value.startswith('{') and json.loads(value).get('draft') is False)
         self.assertTrue(any('/assets?' in args[-1] for args, _ in self.calls[:publish_index]))
@@ -364,6 +375,20 @@ class ReleasePublishTests(unittest.TestCase):
         self.list_raw = '[]'
         self.fail_list = True
         self.assert_rejected_readonly('check')
+        self.fail_list, self.list_raw = False, UNSET
+        invalid_replies = [None, [], {}, *({**release(), **fields} for fields in
+                           ({'id': True}, {'id': 0}, {'id': 17.0}, {'tag_name': 'unexpected'},
+                            {'draft': False}, {'draft': 1}, {'immutable': True}, {'immutable': 0},
+                            {'prerelease': True}, {'prerelease': 0}, {'name': 'unexpected'},
+                            {'body': 'unexpected'}))]
+        for reply in invalid_replies:
+            with self.subTest(created_response=reply):
+                self.releases, self.calls = [], []
+                self.create_reply = reply
+                status, _, error = self.invoke()
+                self.assertNotEqual(status, 0, error)
+                self.assertEqual(len(self.mutations()), 1, 'Invalid creation responses must block all subsequent mutation')
+                self.assertEqual(self.mutations()[0][2:4], ['--method', 'POST'])
 
     def test_tag_main_source_and_fetch_mismatches_fail_before_mutation(self):
         for field, value in (('head', 'b' * 40), ('main', 'b' * 40), ('tag_head', 'b' * 40), ('fail_fetch', True)):

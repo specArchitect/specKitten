@@ -52,10 +52,10 @@ def command(args, *, input=None):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600).stdout
 
 
-def api(repo, endpoint, payload=None):
+def api(repo, endpoint, payload=None, *, method='PATCH'):
     args = ['gh', 'api']
     if payload is not None:
-        args += ['--method', 'PATCH']
+        args += ['--method', method]
     args += [f'repos/{repo}/{endpoint}']
     if payload is not None:
         args += ['--input', '-']
@@ -300,12 +300,16 @@ def publish(directory, values):
         verify_assets(repo, existing['id'], files)
         verify_source(metadata['tag'], source)
         return
+    # GitHub draft writes must keep the canonical tag explicit, including the
+    # final publish. Use the creation response ID, not a second list lookup.
+    draft_fields = {'tag_name': metadata['tag'], 'name': metadata['title'], 'body': notes,
+                    'draft': True, 'prerelease': False}
     if existing is None:
-        command(['gh', 'release', 'create', metadata['tag'], '--repo', repo, '--verify-tag', '--draft',
-                 '--title', metadata['title'], '--notes-file', '-'], input=notes)
-        existing = matching_release(paginated(repo, 'releases'), {metadata['tag'], metadata['legacy_tag']})
-        if existing is None:
-            raise ValueError('Created draft is missing from release readback')
+        existing = api(repo, 'releases', {**draft_fields, 'target_commitish': source}, method='POST')
+        release_fields(existing)
+        if (any(type(existing.get(key)) is not type(value) or existing.get(key) != value
+                for key, value in draft_fields.items()) or existing.get('immutable') is not False):
+            raise ValueError('Created release is not the intended mutable draft')
     else:
         current = api(repo, f'releases/{existing["id"]}')
         release_fields(current)
@@ -313,10 +317,7 @@ def publish(directory, values):
                 or current['draft'] is not True or current.get('immutable') is not False):
             raise ValueError('Intended draft changed before refresh')
         read_assets(repo, existing['id'], files)
-        payload = {'name': metadata['title'], 'body': notes, 'draft': True, 'prerelease': False}
-        if existing['tag_name'] == metadata['legacy_tag']:
-            payload['tag_name'] = metadata['tag']
-        api(repo, f'releases/{existing["id"]}', payload)
+        api(repo, f'releases/{existing["id"]}', draft_fields)
     release_id = existing['id']
     read_release(repo, release_id, metadata, notes, draft=True)
     retained = set()
@@ -331,7 +332,7 @@ def publish(directory, values):
     read_release(repo, release_id, metadata, notes, draft=True)
     verify_assets(repo, release_id, files)
     verify_source(metadata['tag'], source)
-    api(repo, f'releases/{release_id}', {'draft': False, 'prerelease': False})
+    api(repo, f'releases/{release_id}', {**draft_fields, 'draft': False})
     read_release(repo, release_id, metadata, notes, draft=False)
     verify_assets(repo, release_id, files)
     verify_source(metadata['tag'], source)
