@@ -40,7 +40,7 @@ They also share these additions:
 
 | Shared feature | What you get |
 |---|---|
-| **Keyring security fix (0.12.0)** | Patches upstream Lumo so processes inside the Flatpak can no longer read other entries in your system keyring. Connector credentials use encrypted app storage and the Secret portal. |
+| **Keyring security fix (0.12.0)** | Patches upstream Lumo so processes inside the Flatpak can no longer read other entries in your system keyring. Connector credentials use encrypted app storage and the Secret portal. [See how credentials are stored](#how-connector-credentials-are-stored-on-linux). |
 | **Security hardening** | Sandbox isolation without broad home-folder access or host-command spawning. Share files through desktop pickers; the upstream self-updater is disabled. |
 | **A desktop toolbox, included** | Git, GCC, Make and Python 3 available out of the box inside the sandbox, with optional SDK extensions for Node 24 and Rust. |
 
@@ -115,6 +115,84 @@ Both flavors use the same defaults:
 | Your system | Shell commands and development tools run inside the sandbox, without permission to launch commands on the host. |
 | Desktop integration | Internet, notifications and tray; Wayland with X11 fallback, graphics acceleration and audio for voice input. |
 | Saved credentials | Connector credentials are encrypted in specKitten's own storage, using a key your desktop keyring provides through the Secret portal. specKitten cannot read your other keyring entries. Shell and MCP connectors run inside the sandbox and can read specKitten's saved credentials. |
+
+### How connector credentials are stored on Linux
+
+```mermaid
+---
+title: How connector credentials are stored on Linux
+config:
+  theme: base
+  themeVariables:
+    fontFamily: "Inter, Helvetica, Arial, sans-serif"
+    fontSize: "15px"
+    background: "#FFFFFF"
+    primaryColor: "#FFFFFF"
+    primaryTextColor: "#0F172A"
+    primaryBorderColor: "#CBD5E1"
+    lineColor: "#64748B"
+    clusterBkg: "#F8FAFC"
+    clusterBorder: "#E2E8F0"
+    titleColor: "#334155"
+    edgeLabelBackground: "#FFFFFF"
+  flowchart:
+    curve: basis
+    nodeSpacing: 40
+    rankSpacing: 60
+    padding: 14
+    wrappingWidth: 320
+    htmlLabels: true
+---
+flowchart TB
+    accTitle: Connector credential storage on Linux
+    accDescr: Upstream Lumo stores connector credentials in the system keyring. In both specKitten Flatpaks, oo7 gets an app-specific secret from the Secret portal and uses it to unlock encrypted local storage.
+
+    subgraph UP["<b>UPSTREAM</b> · Proton Lumo Desktop 0.5.11"]
+        direction LR
+        L("<b>Lumo Desktop</b><br/><span style='color:#64748B'>upstream app</span>")
+        K("<b>keyring · dbus-secret-service</b><br/><span style='color:#64748B'>password libraries</span>")
+        SK1("<b>System keyring</b><br/><span style='color:#64748B'>GNOME Keyring · KWallet</span>")
+        N1("Connector credentials go straight<br/>into the system keyring.")
+        L --> K --> SK1
+        SK1 ~~~ N1
+    end
+
+    subgraph FK["<b>FORK</b> · specKitten 0.12.0 · based on upstream 0.5.11"]
+        direction LR
+        S("<b>specKitten</b><br/><span style='color:#64748B'>Vanilla and Extended</span>")
+        O("<b>oo7</b><br/><span style='color:#64748B'>password library</span>")
+        P("<b>Secret portal</b><br/><span style='color:#64748B'>desktop service</span>")
+        SK2("<b>System keyring</b><br/><span style='color:#64748B'>GNOME Keyring · KWallet</span>")
+        E("<b>Encrypted keyring</b><br/><span style='color:#047857'>in specKitten's own data</span>")
+        N2("Neither Flatpak flavor can read<br/>other system keyring entries.")
+        S --> O
+        SK2 -->|"Keeps and provides<br/>specKitten's secret"| P
+        P -->|"Returns only the<br/>app-specific secret"| O
+        O -->|"Unlocks local storage and<br/>saves connector credentials"| E
+        O -.->|"Outside a sandbox only:<br/>stores credentials directly"| SK2
+        E ~~~ N2
+    end
+
+    UP ~~~ FK
+
+    classDef warn fill:#FFFBEB,stroke:#F59E0B,stroke-width:1.5px,color:#0F172A
+    classDef noteWarn fill:#FFFBEB,stroke:#FDE68A,color:#92400E
+    classDef secure fill:#ECFDF5,stroke:#10B981,stroke-width:1.5px,color:#065F46
+    classDef portal fill:#FFFFFF,stroke:#6EE7B7,color:#0F172A
+    classDef noteOk fill:#ECFDF5,stroke:#A7F3D0,color:#065F46
+
+    class SK1 warn
+    class N1 noteWarn
+    class P portal
+    class E secure
+    class N2 noteOk
+
+    linkStyle 0,1,3 stroke:#64748B,stroke-width:2px
+    linkStyle 4,5,6 stroke:#059669,stroke-width:2.5px,color:#047857
+    linkStyle 7 stroke:#94A3B8,stroke-width:2px,stroke-dasharray:6 5,color:#64748B
+```
+
+### Development tools
 
 **Why include the SDK?** A desktop assistant should have a basic toolbox at hand.
 We deliberately use the **GNOME 49 SDK as the app's runtime**, so Git, GCC, Make
