@@ -9,7 +9,10 @@
 ### Changed
 
 - **Breaking:** Connector credentials saved by earlier versions are not imported; enter them again once. The old entries stay in your system keyring until you remove them; search for `io.github.specarchitect.speckitten` in Passwords and Keys or KWalletManager.
-- Saving connector credentials needs a desktop that provides the Secret portal, such as GNOME with GNOME Keyring or KDE Plasma with KWallet. Elsewhere, connectors that need credentials report that secure storage is unavailable.
+- Saving connector credentials requires the Secret portal, available with
+  GNOME Keyring on GNOME or KWallet on KDE Plasma. On tiling window
+  managers, `oo7-portal` can provide it. Without the portal, connectors
+  that need credentials report that secure storage is unavailable.
 
 ## [0.11.1] - 2026-12-03
 

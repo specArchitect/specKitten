@@ -102,21 +102,27 @@ jobs:
           python3 scripts/release-dependencies.py flatpak flatpak-builder appstream appstream-compose \
             ostree binutils elfutils git patch unzip xz-utils zstd util-linux xvfb xauth \
             dbus dbus-x11 libglib2.0-bin x11-apps imagemagick python3-websocket python3-xlib fonts-dejavu-core
-          if ! unshare --user --map-root-user true; then
-            echo 'The Debian Build container cannot create the user namespaces required by Flatpak.' >&2
-            exit 1
-          fi
           install -d /run/dbus
           dbus-uuidgen --ensure
           if ! test -S /run/dbus/system_bus_socket; then
             dbus-daemon --system --fork --nopidfile
           fi
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          dbus-run-session -- flatpak-builder --user --assumeyes --install-deps-from=flathub --install-deps-only \
-            build-dir io.github.specarchitect.speckitten.yml
+          useradd --create-home --user-group --shell /bin/bash release-build
+          chown -hR -- release-build:release-build "$GITHUB_WORKSPACE"
+          chown -- release-build:release-build "$XDG_RUNTIME_DIR" "$RELEASE_OUTPUT" "$RELEASE_WORK"
       - name: Preflight, build and test each flavor once
         run: |
-          dbus-run-session -- bash -euo pipefail <<'SH'
+          runuser -u release-build -- dbus-run-session -- bash -euo pipefail <<'SH'
+          test "$(id -u)" -ne 0
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+          if ! unshare --user --map-root-user true; then
+            echo 'The non-root build user cannot create the user namespaces required by Flatpak.' >&2
+            exit 1
+          fi
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --assumeyes --install-deps-from=flathub --install-deps-only \
+            build-dir io.github.specarchitect.speckitten.yml
           python3 scripts/release-preflight.py "$RELEASE_OUTPUT" "$RELEASE_WORK"
           for flavor in vanilla extended; do
             bash scripts/release-build.sh "--$flavor"

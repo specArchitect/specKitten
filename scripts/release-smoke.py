@@ -199,6 +199,9 @@ def check_login(evaluate, wait_for, appdata):
 
 
 def main(flavor, bundle, record_path, output, work):
+    uid = os.geteuid()
+    if uid == 0:
+        raise SystemExit('Release smoke tests must run as a non-root user.')
     assert flavor in ('vanilla', 'extended')
     record = json.loads(record_path.read_text())
     assert record['flavor'] == flavor and Path(record['bundle']).name == bundle.name
@@ -214,7 +217,7 @@ def main(flavor, bundle, record_path, output, work):
     processes, handles = [], []
     report = {key: record[key] for key in ('flavor', 'source_commit', 'source_tag', 'workflow_run_id',
                                           'ref', 'commit', 'bundle_sha256')}
-    report.update(passed=False, private_state_removed=False, cleanup_errors=[])
+    report.update(qa_uid=uid, passed=False, private_state_removed=False, cleanup_errors=[])
     pipe = connection = None
     def command(args, **kwargs):
         assert_isolated(run, token, env, work)
@@ -298,8 +301,9 @@ def main(flavor, bundle, record_path, output, work):
             '--env=XDG_DATA_HOME=/var/data', '--env=XDG_CACHE_HOME=/var/cache', '--env=GDK_BACKEND=x11',
             '--env=LUMO_QA_GUEST=0', '--env=WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:' + str(port), APP]
         command(launch[:-1] + ['--command=sh', APP, '-ec',
-            'test "$(cat /var/config/' + APP + '/.qa-owner)" = "$1"; test "$HOME" = /var/data/home',
-            'profile-isolation-probe', token])
+            'test "$(cat /var/config/' + APP + '/.qa-owner)" = "$1"; test "$HOME" = /var/data/home; '
+            'test "$(id -u)" = "$2"',
+            'profile-isolation-probe', token, str(uid)])
         first, _, _ = check_application(launch, spawn, wait_for, owner, output / f'{flavor}-app.log',
                                        output / f'{flavor}-forwarding.log', report, port, env['DBUS_SESSION_BUS_ADDRESS'])
         os.environ['LUMO_INSP_PORT'] = str(port)
