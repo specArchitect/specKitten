@@ -36,10 +36,11 @@ More features to come.
 ## Features
 
 Both flavors include a tray icon, desktop notifications and Quick Ask.
-They also share two key additions:
+They also share these additions:
 
 | Shared feature | What you get |
 |---|---|
+| **Keyring security fix (0.12.0)** | Patches upstream Lumo so processes inside the Flatpak can no longer read other entries in your system keyring. Connector credentials use encrypted app storage and the Secret portal. |
 | **Security hardening** | Sandbox isolation without broad home-folder access or host-command spawning. Share files through desktop pickers; the upstream self-updater is disabled. |
 | **A desktop toolbox, included** | Git, GCC, Make and Python 3 available out of the box inside the sandbox, with optional SDK extensions for Node 24 and Rust. |
 
@@ -57,17 +58,18 @@ Proton's original interface with the same Flatpak sandbox.
 
 ## Installation
 
-Set up [Flatpak and Flathub](https://flathub.org/setup), then open a terminal in
-the bundle's folder:
+Set up [Flatpak and Flathub](https://flathub.org/setup), download a bundle from
+the [latest release](https://github.com/specArchitect/specKitten/releases/latest),
+then open a terminal in the bundle's folder:
 
 ```bash
-flatpak install --user ./specKitten-0.5.11-extended-0.11.0.flatpak
+flatpak install --user ./specKitten-0.5.11-extended-0.12.0.flatpak
 flatpak run --branch=extended io.github.specarchitect.speckitten
 ```
 
-For Vanilla, install `specKitten-0.5.11-vanilla-0.11.0.flatpak` instead and launch with
-`flatpak run --branch=main io.github.specarchitect.speckitten`. Both flavors share
-app data, not separate profiles.
+For Vanilla, install `specKitten-0.5.11-vanilla-0.12.0.flatpak` instead and
+launch with `flatpak run --branch=main io.github.specarchitect.speckitten`.
+Both flavors share app data, not separate profiles.
 
 The launcher is named **specKitten**. Its configuration and data use
 `io.github.specarchitect.speckitten` subdirectories inside its Flatpak profile.
