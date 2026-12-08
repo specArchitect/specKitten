@@ -8,7 +8,7 @@
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
-[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.11.1%2Bupstream.0.5.11&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
+[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.12.0%2Bupstream.0.5.11&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
 [![Release](branding/release.svg)](https://github.com/specArchitect/specKitten/releases/latest)
 [![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux-yellow)
@@ -111,7 +111,8 @@ Both flavors use the same defaults:
 |---|---|
 | Your files | No blanket access to your home folder. Share files through the desktop file picker. |
 | Your system | Shell commands and development tools run inside the sandbox, without permission to launch commands on the host. |
-| Desktop integration | Internet, notifications, tray and system keyring access; Wayland with X11 fallback, graphics acceleration and audio for voice input. |
+| Desktop integration | Internet, notifications and tray; Wayland with X11 fallback, graphics acceleration and audio for voice input. |
+| Saved credentials | Connector credentials are encrypted in specKitten's own storage, using a key your desktop keyring provides through the Secret portal. specKitten cannot read your other keyring entries. Shell and MCP connectors run inside the sandbox and can read specKitten's saved credentials. |
 
 **Why include the SDK?** A desktop assistant should have a basic toolbox at hand.
 We deliberately use the **GNOME 49 SDK as the app's runtime**, so Git, GCC, Make

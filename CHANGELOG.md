@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0] - 2026-12-08
+
+### Security
+
+- **Both flavors:** specKitten no longer has access to your system keyring. Connector credentials are encrypted in specKitten's own storage, using a key your desktop keyring provides through the Secret portal, so the sandbox cannot read other keyring entries.
+
+### Changed
+
+- **Breaking:** Connector credentials saved by earlier versions are not imported; enter them again once. The old entries stay in your system keyring until you remove them; search for `io.github.specarchitect.speckitten` in Passwords and Keys or KWalletManager.
+- Saving connector credentials needs a desktop that provides the Secret portal, such as GNOME with GNOME Keyring or KDE Plasma with KWallet. Elsewhere, connectors that need credentials report that secure storage is unavailable.
+
 ## [0.11.1] - 2026-12-03
 
 ### Changed
