@@ -15,14 +15,6 @@
 
 </div>
 
-The live status badge reports the tagged release's **Test -> Build -> Publish**
-workflow. It builds and tests both flavors before publishing those same packages;
-ordinary commits do not start release jobs. No run means no passing claim.
-
-A manual **Run workflow** on `main` runs only the metadata unit test and offline
-publication suite. It skips release-source checks, builds and publishing, and
-does not supply the release badge's status.
-
 ---
 
 ## Why this edition
