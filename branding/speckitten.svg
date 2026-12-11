@@ -1,13 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">specKitten — Curious Bubble</title>
-  <desc id="desc">The specKitten application icon: an original open-eyed kitten-shaped chat bubble, with rounded cheeks, short ears and a small smile on a violet tile.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">specKitten — Pixel wink</title>
+  <desc id="desc">A friendly folded-paper kitten with a square eye, an angular wink, a block nose and a little cat smile. White and lilac paper on a square purple tile.</desc>
   <metadata>Copyright (c) 2026 alter.daemon (specArchitect). All rights reserved. Artwork permissions: BRANDING.md. Not covered by GPL-3.0-only.</metadata>
-  <rect x="8" y="8" width="496" height="496" rx="112" fill="#8660E0"/>
-  <path d="M91 210 88 135Q86 116 104 125L185 171Q256 151 327 171L408 125Q426 116 424 135L421 210C446 237 456 273 441 308C422 352 382 374 335 380L345 414Q348 427 336 420L278 385H231C169 385 116 365 86 329C59 296 61 246 91 210Z" fill="#FAF6FF"/>
-  <ellipse cx="192" cy="253" rx="22" ry="27" fill="#34264D"/>
-  <ellipse cx="320" cy="253" rx="22" ry="27" fill="#34264D"/>
-  <circle cx="199" cy="245" r="7" fill="#FAF6FF"/>
-  <circle cx="327" cy="245" r="7" fill="#FAF6FF"/>
-  <path d="M246 287Q256 283 266 287L256 298Z" fill="#A083ED"/>
-  <path d="M237 310Q256 326 275 310" fill="none" stroke="#34264D" stroke-width="12" stroke-linecap="round"/>
+  <rect class="tile" width="128" height="128" fill="#6D4AFF"/>
+  <defs>
+    <mask id="pixel-wink-face" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect width="128" height="128" fill="white"/>
+      <path class="feature" fill="black" d="M39.5 61.5h7v7h-7Z"/>
+      <path class="feature" fill="none" stroke="black" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" d="M80 66V63H90V66"/>
+      <path class="feature" fill="black" d="M62 78h4v4h-4Z"/>
+      <path class="feature" fill="none" stroke="black" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" d="M64 82V85"/>
+      <path class="feature" fill="none" stroke="black" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" d="M58 84V87H61L64 84L67 87H70V84"/>
+    </mask>
+  </defs>
+  <g mask="url(#pixel-wink-face)">
+    <path class="ink" fill="#FBF8FF" d="M20 26 46 44H82L108 26V91L90 106H38L20 91Z"/>
+    <path class="fold" fill="#C4B1FF" d="M64 44H82L108 26V91L90 106H64Z"/>
+  </g>
 </svg>
