@@ -8,7 +8,7 @@
 
 **[Proton Lumo](https://proton.me/lumo), at home on your Linux desktop.**
 
-[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.12.0%2Bupstream.0.5.11&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
+[![Tests and build](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml/badge.svg?branch=v0.13.0%2Bupstream.0.5.12&event=push)](https://github.com/specArchitect/specKitten/actions/workflows/release-validated.yml)
 [![Release](branding/release.svg)](https://github.com/specArchitect/specKitten/releases/latest)
 [![Code license](https://img.shields.io/badge/code_license-GPL--3.0--only-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Linux-yellow)
@@ -55,11 +55,11 @@ the [latest release](https://github.com/specArchitect/specKitten/releases/latest
 then open a terminal in the bundle's folder:
 
 ```bash
-flatpak install --user ./specKitten-0.5.11-extended-0.12.0.flatpak
+flatpak install --user ./specKitten-0.5.12-extended-0.13.0.flatpak
 flatpak run --branch=extended io.github.specarchitect.speckitten
 ```
 
-For Vanilla, install `specKitten-0.5.11-vanilla-0.12.0.flatpak` instead and
+For Vanilla, install `specKitten-0.5.12-vanilla-0.13.0.flatpak` instead and
 launch with `flatpak run --branch=main io.github.specarchitect.speckitten`.
 Both flavors share app data, not separate profiles.
 
@@ -139,7 +139,7 @@ flowchart TB
     accTitle: Connector credential storage on Linux
     accDescr: Upstream Lumo stores connector credentials in the system keyring. In both specKitten Flatpaks, oo7 gets an app-specific secret from the Secret portal and uses it to unlock encrypted local storage.
 
-    subgraph UP["<b>UPSTREAM</b> · Proton Lumo Desktop 0.5.11"]
+    subgraph UP["<b>UPSTREAM</b> · Proton Lumo Desktop"]
         direction LR
         L("<b>Lumo Desktop</b><br/><span style='color:#64748B'>upstream app</span>")
         K("<b>keyring · dbus-secret-service</b><br/><span style='color:#64748B'>password libraries</span>")
@@ -149,7 +149,7 @@ flowchart TB
         SK1 ~~~ N1
     end
 
-    subgraph FK["<b>FORK</b> · specKitten 0.12.0 · based on upstream 0.5.11"]
+    subgraph FK["<b>FORK</b> · specKitten · Vanilla and Extended"]
         direction LR
         S("<b>specKitten</b><br/><span style='color:#64748B'>Vanilla and Extended</span>")
         O("<b>oo7</b><br/><span style='color:#64748B'>password library</span>")
@@ -161,7 +161,6 @@ flowchart TB
         SK2 -->|"Keeps and provides<br/>specKitten's secret"| P
         P -->|"Returns only the<br/>app-specific secret"| O
         O -->|"Unlocks local storage and<br/>saves connector credentials"| E
-        O -.->|"Outside a sandbox only:<br/>stores credentials directly"| SK2
         E ~~~ N2
     end
 
@@ -181,13 +180,15 @@ flowchart TB
 
     linkStyle 0,1,3 stroke:#64748B,stroke-width:2px
     linkStyle 4,5,6 stroke:#059669,stroke-width:2.5px,color:#047857
-    linkStyle 7 stroke:#94A3B8,stroke-width:2px,stroke-dasharray:6 5,color:#64748B
 ```
+
+Secure storage always requires the Secret portal. If it is unavailable or fails,
+specKitten reports an error instead of switching to direct system-keyring access.
 
 ### Development tools
 
 **Why include the SDK?** A desktop assistant should have a basic toolbox at hand.
-We deliberately use the **GNOME 49 SDK as the app's runtime**, so Git, GCC, Make
+We deliberately use the **GNOME 51 SDK as the app's runtime**, so Git, GCC, Make
 and Python 3 are available during use—not just while building. WebKit and the
 development tools make this a larger runtime than a typical Flatpak app.
 

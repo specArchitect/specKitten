@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0] - 2026-12-11
+
+### Added
+
+- **Both flavors:** Include Proton Lumo Desktop 0.5.12, with Proton Mail attachment reading and sender-address selection, additional Chromium-based browser choices, and Linux undo/redo and file drop/paste fixes.
+
+### Changed
+
+- Move both flavors to the supported GNOME 51 SDK runtime, retaining the built-in desktop development tools and optional Node 24 and Rust extensions.
+
+### Security
+
+- Update oo7 to 0.7.3 and explicitly require portal-backed encrypted credential storage. A missing or failing Secret portal reports secure storage unavailable instead of attempting host-keyring fallback.
+
 ## [0.12.0] - 2026-12-08
 
 ### Security

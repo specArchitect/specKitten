@@ -1,9 +1,9 @@
 diff --git a/src-tauri/src/ext/secondary_window.rs b/src-tauri/src/ext/secondary_window.rs
 new file mode 100644
-index 0000000..cd7b605
+index 0000000..c46408b
 --- /dev/null
 +++ b/src-tauri/src/ext/secondary_window.rs
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,195 @@
 +//! Secondary Lumo windows, available only in the extended flavor.
 +//!
 +//! Navigate directly to LUMO_URL because bundled sign-in/resume routes
@@ -116,6 +116,7 @@ index 0000000..cd7b605
 +
 +    let mut builder = tauri::WebviewWindowBuilder::new(app_handle, &label, start_url)
 +        .title("specKitten: Your Private AI Assistant")
++        .general_autofill_enabled(false)
 +        .inner_size(1200.0, 800.0)
 +        .min_inner_size(480.0, 360.0)
 +        .prevent_overflow();
@@ -139,7 +140,9 @@ index 0000000..cd7b605
 +        .initialization_script(include_str!("../../dist/scripts/skills.js"))
 +        .initialization_script(include_str!("../../dist/scripts/quick-ask.js"))
 +        .initialization_script(include_str!("../../dist/scripts/download-feedback.js"))
++        .initialization_script(include_str!("../../dist/scripts/file-handoff.js"))
 +        .initialization_script(include_str!("../../dist/scripts/theme-reporter.js"))
++        .initialization_script(include_str!("../../dist/scripts/spellcheck-off.js"))
 +        .initialization_script(include_str!("../../dist/scripts/ext-ui-css.js"))
 +        .initialization_script(include_str!("../../dist/scripts/ext-menu.js"))
 +        .initialization_script(include_str!("../../dist/scripts/ext-nav-shortcuts.js"))

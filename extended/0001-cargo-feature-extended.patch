@@ -1,8 +1,8 @@
 --- a/src-tauri/Cargo.toml
 +++ b/src-tauri/Cargo.toml
-@@ -69,6 +69,12 @@
- 
- [features]
+@@ -71,6 +71,12 @@
+ default = ["updater"]
+ updater = ["dep:tauri-plugin-updater", "dep:semver"]
  test-utils = []
 +# Extended flavor: optional desktop features added by the flatpak "extended"
 +# branch patch series. Never enables new dependencies; all code under this

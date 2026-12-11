@@ -14,6 +14,7 @@
   <url type="homepage">https://github.com/specArchitect/specKitten</url>
   <url type="bugtracker">https://github.com/specArchitect/specKitten/issues</url>
   <releases>
+    <release version="0.5.12" date="2026-12-11"/>
     <release version="0.5.11" date="2026-12-01"/>
     <release version="0.5.9" date="2026-11-17"/>
   </releases>

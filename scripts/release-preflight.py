@@ -90,7 +90,7 @@ def preflight(output, work):
                 manifest = json.loads(text)
                 if not isinstance(manifest, dict):
                     raise ValueError('expected a manifest object')
-                expected = ('org.gnome.Sdk', '49', {'org.freedesktop.Sdk.Extension.node24',
+                expected = ('org.gnome.Sdk', '51', {'org.freedesktop.Sdk.Extension.node24',
                                                   'org.freedesktop.Sdk.Extension.rust-stable'})
                 observed = (manifest.get('sdk'), manifest.get('runtime-version'), set(manifest.get('sdk-extensions', [])))
                 if observed != expected or manifest.get('runtime') != expected[0]:
@@ -124,13 +124,49 @@ if command -v node >/dev/null; then
   version=$(node --version)
   case "$version" in v24.*) echo "$version";; *) echo "expected Node 24; observed $version"; failed=1;; esac
 fi
-for tool in npm rustc cargo; do
+for tool in npm cargo; do
   if command -v "$tool" >/dev/null; then "$tool" --version || failed=1; fi
 done
+if command -v pkg-config >/dev/null; then
+  if ! pkg-config --modversion webkit2gtk-4.1; then
+    echo "expected WebKitGTK 4.1 development ABI (webkit2gtk-4.1)"; failed=1
+  fi
+fi
+if command -v python3 >/dev/null; then
+  python3 - <<'PY' || failed=1
+import ctypes
+import re
+import shutil
+import subprocess
+import sys
+
+failures = []
+if shutil.which('rustc'):
+    try:
+        version = subprocess.check_output(['rustc', '--version'], text=True, timeout=30,
+                                          stderr=subprocess.STDOUT).strip()
+        print(version)
+        match = re.match(r'^rustc (\\d+)\\.(\\d+)\\.(\\d+)(?:\\s|$)', version)
+        if not match or tuple(map(int, match.groups())) < (1, 95, 0):
+            raise ValueError('expected Rust >=1.95.0 for oo7 0.7.3; observed ' + version)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        failures.append('Rust compiler: ' + str(error))
+try:
+    webkit = ctypes.CDLL('libwebkit2gtk-4.1.so.0')
+    webkit.webkit_get_major_version.argtypes = []
+    webkit.webkit_get_major_version.restype = ctypes.c_uint
+    print('WebKitGTK 4.1 ABI loaded; major version ' + str(webkit.webkit_get_major_version()))
+except (OSError, AttributeError) as error:
+    failures.append('WebKitGTK 4.1 runtime ABI: ' + str(error))
+for failure in failures:
+    print(failure)
+sys.exit(bool(failures))
+PY
+fi
 exit "$failed"'''
         observed = probe('SDK toolchain/sandbox', 'flatpak', 'run', '--user', '--arch=x86_64', '--command=sh',
                          '--env=PATH=/usr/lib/sdk/node24/bin:/usr/lib/sdk/rust-stable/bin:/usr/bin:/bin',
-                         'org.gnome.Sdk//49', '-c', sdk_probe,
+                         'org.gnome.Sdk//51', '-c', sdk_probe,
                          env={**os.environ, 'FLATPAK_ENABLE_SDK_EXT': 'node24,rust-stable'})
         if observed is not None:
             print(observed)

@@ -1,5 +1,5 @@
 diff --git a/src-tauri/src/app.rs b/src-tauri/src/app.rs
-index d3086ef..b33ca48 100644
+index 8d6743f..cf41de3 100644
 --- a/src-tauri/src/app.rs
 +++ b/src-tauri/src/app.rs
 @@ -11,6 +11,8 @@ use crate::{
@@ -11,8 +11,8 @@ index d3086ef..b33ca48 100644
  
  pub fn run() {
      tools::child_process::prepare_tool_processes();
-@@ -103,6 +105,8 @@ pub fn run() {
-                 tools::commands::list_mcp_servers,
+@@ -108,6 +110,8 @@ pub fn run() {
+                 tools::commands::list_chromium_browsers,
                  tools::commands::remove_mcp_server,
                  tools::commands::pick_directory,
 +                #[cfg(feature = "extended")]
@@ -20,7 +20,7 @@ index d3086ef..b33ca48 100644
              ];
              commands(invoke)
          })
-@@ -280,6 +284,13 @@ pub fn run() {
+@@ -303,6 +307,13 @@ pub fn run() {
                  }
              }
              tray::create(app.handle())?;
@@ -35,12 +35,12 @@ index d3086ef..b33ca48 100644
              Ok(())
          })
 diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
-index 3598fcb..d16469d 100644
+index 191b16e..f43962e 100644
 --- a/src-tauri/src/lib.rs
 +++ b/src-tauri/src/lib.rs
-@@ -25,6 +25,8 @@ mod tray;
- #[cfg(target_os = "macos")]
+@@ -29,6 +29,8 @@ mod tray;
  mod unhandled_keys;
+ #[cfg_attr(not(feature = "updater"), path = "updater_disabled.rs")]
  mod updater;
 +#[cfg(feature = "extended")]
 +pub mod ext;
@@ -48,24 +48,24 @@ index 3598fcb..d16469d 100644
  
  #[doc(hidden)]
 diff --git a/src-tauri/src/main_window.rs b/src-tauri/src/main_window.rs
-index 705630a..2bc919d 100644
+index 5fbf6d7..076be66 100644
 --- a/src-tauri/src/main_window.rs
 +++ b/src-tauri/src/main_window.rs
-@@ -37,7 +37,7 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
+@@ -44,7 +44,7 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
      // Ephemeral storage also isolates WKWebView, where data_directory is unsupported.
      #[cfg(feature = "e2e-webdriver")]
      let window = window.incognito(true);
 -    let window = window
 +    let mut builder = window
          .title("Lumo: Your Private AI Assistant")
+         .general_autofill_enabled(false)
          .visible(crate::e2e_testing_enabled())
-         .inner_size(1200.0, 800.0)
-@@ -56,7 +56,21 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
-         .initialization_script(include_str!("../dist/scripts/skills.js"))
-         .initialization_script(include_str!("../dist/scripts/quick-ask.js"))
+@@ -66,7 +66,21 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
          .initialization_script(include_str!("../dist/scripts/download-feedback.js"))
--        .initialization_script(include_str!("../dist/scripts/theme-reporter.js"))
-+        .initialization_script(include_str!("../dist/scripts/theme-reporter.js"));
+         .initialization_script(include_str!("../dist/scripts/file-handoff.js"))
+         .initialization_script(include_str!("../dist/scripts/theme-reporter.js"))
+-        .initialization_script(include_str!("../dist/scripts/spellcheck-off.js"))
++        .initialization_script(include_str!("../dist/scripts/spellcheck-off.js"));
 +
 +    // Extended bridges (Alt-menu toggle, nav shortcuts). Injection must
 +    // happen on the builder so the scripts run on every page load, like the
@@ -84,10 +84,10 @@ index 705630a..2bc919d 100644
          .disable_drag_drop_handler()
          .on_navigation({
 diff --git a/src-tauri/src/quick_ask/window.rs b/src-tauri/src/quick_ask/window.rs
-index 3a47c52..fce9996 100644
+index d255369..8f44e7c 100644
 --- a/src-tauri/src/quick_ask/window.rs
 +++ b/src-tauri/src/quick_ask/window.rs
-@@ -97,24 +97,63 @@ pub fn show<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::Result<WebviewWindo
+@@ -97,26 +97,65 @@ pub fn show<R: Runtime>(app_handle: &AppHandle<R>) -> tauri::Result<WebviewWindo
  
              window
          }
@@ -97,6 +97,8 @@ index 3a47c52..fce9996 100644
 -            tauri::WebviewUrl::App("search.html".into()),
 -        )
 -        .title("Search")
+-        .general_autofill_enabled(false)
+-        .initialization_script(include_str!("../../dist/scripts/spellcheck-off.js"))
 -        .decorations(false)
 -        .skip_taskbar(true)
 -        .always_on_top(true)
@@ -114,6 +116,8 @@ index 3a47c52..fce9996 100644
 +                tauri::WebviewUrl::App("search.html".into()),
 +            )
 +            .title("Search")
++            .general_autofill_enabled(false)
++            .initialization_script(include_str!("../../dist/scripts/spellcheck-off.js"))
 +            .decorations(false);
 +            // The search webview needs the appearance bridge as well.
 +            // Custom-protocol loads may miss initialization scripts on Linux/wry;
@@ -167,7 +171,7 @@ index 3a47c52..fce9996 100644
      let monitor = active_monitor(&search_window)?;
      position_on(&search_window, &monitor)?;
  
-@@ -179,8 +218,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
+@@ -181,8 +220,14 @@ fn position_on<R: Runtime>(window: &WebviewWindow<R>, monitor: &Monitor) -> taur
      let bottom_margin = 150;
      #[cfg(not(target_os = "macos"))]
      let bottom_margin = 20;
@@ -183,7 +187,7 @@ index 3a47c52..fce9996 100644
      window.set_position(PhysicalPosition::new(x, y))?;
      window.set_always_on_top(true)?;
 diff --git a/src-tauri/src/settings/window.rs b/src-tauri/src/settings/window.rs
-index 6462315..df582a9 100644
+index 3ebe86f..c6e9ce4 100644
 --- a/src-tauri/src/settings/window.rs
 +++ b/src-tauri/src/settings/window.rs
 @@ -38,7 +38,7 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
@@ -193,9 +197,9 @@ index 6462315..df582a9 100644
 -        let builder = WebviewBuilder::new(LABEL, WebviewUrl::App("settings.html".into()))
 +        let mut builder = WebviewBuilder::new(LABEL, WebviewUrl::App("settings.html".into()))
              .auto_resize()
-             .on_navigation({
-                 let app_handle = app_handle.clone();
-@@ -49,6 +49,21 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
+             .general_autofill_enabled(false)
+             .initialization_script(include_str!("../../dist/scripts/spellcheck-off.js"))
+@@ -51,6 +51,21 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
                  move |url, _features| webview::handle_new_window(&app_handle, &url)
              });
  

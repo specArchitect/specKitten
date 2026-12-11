@@ -1,5 +1,3 @@
-diff --git a/scripts/build-webview.mjs b/scripts/build-webview.mjs
-index b172d36..e20abb2 100644
 --- a/scripts/build-webview.mjs
 +++ b/scripts/build-webview.mjs
 @@ -13,7 +13,7 @@
@@ -11,10 +9,10 @@ index b172d36..e20abb2 100644
  
  import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
  import { dirname, join, resolve } from 'node:path'
-@@ -39,6 +39,12 @@ const entries = {
-     'bridges/skills.ts': 'skills.js',
+@@ -41,6 +41,12 @@
      'bridges/quick-ask.ts': 'quick-ask.js',
      'bridges/theme-reporter.ts': 'theme-reporter.js',
+     'bridges/spellcheck-off.ts': 'spellcheck-off.js',
 +    // Extended-flavor bridges (inert in vanilla builds: the Rust side gates
 +    // injection behind the `extended` cargo feature).
 +    'bridges/ext-menu.ts': 'ext-menu.js',

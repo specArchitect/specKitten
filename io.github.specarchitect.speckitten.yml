@@ -5,7 +5,7 @@ runtime: org.gnome.Sdk            # SDK runtime provides development tools in bo
                                   # [Extension org.freedesktop.Sdk.Extension] mount point (/usr/lib/sdk),
                                   # so node24/rust-stable mount at runtime via FLATPAK_ENABLE_SDK_EXT.
                                   # Precedent: org.gnome.Builder (runtime org.gnome.Sdk).
-runtime-version: "49"         # GNOME 49 SDK ships webkit2gtk-4.1 (2.54.1) — freedesktop has none
+runtime-version: "51"         # GNOME 51 SDK provides the required webkit2gtk-4.1 ABI
 sdk: org.gnome.Sdk
 sdk-extensions:               # fd extensions are compatible with GNOME SDK
   - org.freedesktop.Sdk.Extension.rust-stable
@@ -56,7 +56,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/ProtonLumo/lumo-desktop.git
-        commit: 8009991dd07446206fbd65e101406c4b9d1a22b7
+        commit: 54d374ad3db80d844e22fe67ba352b788728ac31
       - type: patch
         path: disable-updater.patch
       - type: patch

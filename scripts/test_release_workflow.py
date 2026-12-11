@@ -170,7 +170,7 @@ class PreflightTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='release-preflight-test-')
         self.addCleanup(self.temp.cleanup)
         self.work = Path(self.temp.name)
-        self.manifest = dict(sdk='org.gnome.Sdk', runtime='org.gnome.Sdk', **{'runtime-version': '49',
+        self.manifest = dict(sdk='org.gnome.Sdk', runtime='org.gnome.Sdk', **{'runtime-version': '51',
             'sdk-extensions': ['org.freedesktop.Sdk.Extension.node24', 'org.freedesktop.Sdk.Extension.rust-stable']})
         self.calls = []
         self.output = io.StringIO()
@@ -195,8 +195,13 @@ class PreflightTests(unittest.TestCase):
         if args[:2] == ('flatpak', 'run'):
             self.assertEqual(kwargs['env']['FLATPAK_ENABLE_SDK_EXT'], 'node24,rust-stable')
             self.assertIn('--arch=x86_64', args)
+            self.assertIn('org.gnome.Sdk//51', args)
+            self.assertIn('--command=sh', args)
             self.assertIn('cat node npm rustc cargo', args[-1])
-            return 'v24.0.0\nrustc stable\ncargo stable'
+            self.assertIn('pkg-config --modversion webkit2gtk-4.1', args[-1])
+            self.assertIn("ctypes.CDLL('libwebkit2gtk-4.1.so.0')", args[-1])
+            self.assertIn('expected Rust >=1.95.0 for oo7 0.7.3', args[-1])
+            return 'v24.22.3\nrustc 1.98.0 (fixture)\ncargo 1.98.0\n2.54.4\nWebKitGTK 4.1 ABI loaded; major version 2'
         self.fail('unexpected preflight command ' + repr(args))
 
     def run_preflight(self, **overrides):
@@ -229,7 +234,7 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(sum(call[:2] == ('flatpak', 'run') for call in self.calls), 1)
 
     def test_incompatible_manifests_are_collected_and_block_sdk_probe(self):
-        self.manifest['runtime-version'] = '48'
+        self.manifest['runtime-version'] = '49'
         with self.assertRaisesRegex(RuntimeError, 'expected SDK/toolchain'):
             self.run_preflight()
         self.assertEqual(sum('--show-manifest' in call for call in self.calls), 2)
@@ -244,10 +249,14 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(any(call[:2] == ('flatpak', 'run') for call in self.calls))
         def failed(*args, **kwargs):
             if args[:2] == ('flatpak', 'run'):
-                raise subprocess.CalledProcessError(1, args)
+                raise subprocess.CalledProcessError(1, args, output=(
+                    'Rust compiler: expected Rust >=1.95.0 for oo7 0.7.3; observed rustc 1.94.0\n'
+                    'WebKitGTK 4.1 runtime ABI: libwebkit2gtk-4.1.so.0: cannot open shared object file'))
             return self.command(*args, **kwargs)
-        with self.assertRaisesRegex(RuntimeError, 'SDK toolchain/sandbox'):
+        with self.assertRaisesRegex(RuntimeError, 'SDK toolchain/sandbox') as caught:
             self.run_preflight(command=failed)
+        self.assertIn('expected Rust >=1.95.0 for oo7 0.7.3', str(caught.exception))
+        self.assertIn('WebKitGTK 4.1 runtime ABI: libwebkit2gtk-4.1.so.0', str(caught.exception))
 
     def test_all_safe_failures_are_reported_and_dependents_are_blocked(self):
         def old_builder(*args, **kwargs):

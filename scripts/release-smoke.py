@@ -125,8 +125,8 @@ def inspector_owned(port, leader):
 
 def runtime_sources():
     result = []
-    for ref in ('org.gnome.Sdk/x86_64/49', 'org.freedesktop.Platform.GL.default/x86_64/25.08',
-                'org.freedesktop.Platform.GL.default/x86_64/25.08-extra'):
+    for ref in ('org.gnome.Sdk/x86_64/51', 'org.freedesktop.Platform.GL.default/x86_64/26.08',
+                'org.freedesktop.Platform.GL.default/x86_64/26.08-extra'):
         for scope in ('--user', '--system'):
             info = subprocess.run(['flatpak', 'info', scope, '--show-location', ref], text=True, capture_output=True)
             if info.returncode == 0:
@@ -286,7 +286,7 @@ def main(flavor, bundle, record_path, output, work):
         assert digest(location / 'files/bin/lumo-desktop') == record['binary_sha256']
         metadata = configparser.ConfigParser()
         metadata.read(location / 'metadata')
-        assert metadata['Application']['name'] == APP and metadata['Application']['runtime'] == 'org.gnome.Sdk/x86_64/49'
+        assert metadata['Application']['name'] == APP and metadata['Application']['runtime'] == 'org.gnome.Sdk/x86_64/51'
         appdata = run / 'home/.var/app' / APP
         config = appdata / 'config' / APP
         config.mkdir(parents=True)
