@@ -192,8 +192,25 @@ We deliberately use the **GNOME 51 SDK as the app's runtime**, so Git, GCC, Make
 and Python 3 are available during use—not just while building. WebKit and the
 development tools make this a larger runtime than a typical Flatpak app.
 
-**Add more tools:** install optional SDK extensions for Node 24 or Rust, then
-enable them with `FLATPAK_ENABLE_SDK_EXT`.
+**Add more tools:** install compatible SDK extensions for Node 24 or Rust.
+Installed extensions are enabled automatically with the default
+`FLATPAK_ENABLE_SDK_EXT=*`; connector command lookup and child processes include
+their executable paths. Node 24 supplies Node.js, npm and npx. These extensions
+are optional and are not installed by specKitten.
+
+To select particular installed extensions, override `FLATPAK_ENABLE_SDK_EXT`
+with a comma-separated list such as `node24,rust-stable`; an empty value disables
+automatic SDK paths. Restart specKitten after installing an extension or changing
+the selection.
+
+**Chrome DevTools:** install the compatible Node 24 SDK extension, then start
+your external Chrome with remote debugging on `127.0.0.1:9222` and a dedicated
+non-default profile. In the standard Chrome DevTools connector, select external
+Chrome in debug mode and click **Connect**. The app connects over the network;
+it does not launch a host browser or require a custom MCP entry. Keep the
+debugging endpoint private and do not use your personal browser profile.
+The pinned MCP helper is obtained through npx and needs network access on its
+first uncached run.
 
 The app does not update itself; install a newer Flatpak bundle to update.
 
@@ -216,11 +233,15 @@ specKitten name and artwork, see [Branding and artwork](BRANDING.md).
 Based on [Proton's Lumo Desktop](https://github.com/ProtonLumo/lumo-desktop),
 licensed GPL-3.0-only.
 
+- [oo7](https://github.com/linux-credentials/oo7) — encrypted credential storage, MIT-licensed.
+- [GNOME SDK](https://flathub.org/apps/org.gnome.Sdk) — shared runtime and development tools ([SDK contents](https://docs.flatpak.org/en/latest/available-runtimes.html#check-software-available-in-runtimes)).
+
 specKitten is an independent project, not affiliated with, endorsed by,
 sponsored by, or officially connected to Proton AG or the maintainers of
 Lumo Desktop.
 
-Lumo Desktop and other third-party software are governed by their own
-licenses and copyright notices. Product names, logos and trademarks belong
-to their respective owners. This project's license applies to its original
-code and does not replace or override third-party terms.
+This list highlights the main additions, not every dependency. All third-party
+software, including Lumo Desktop, retains its own licenses and copyright
+notices. Product names, logos and trademarks belong to their respective owners.
+This project's license applies to its original code and does not replace or
+override third-party terms.

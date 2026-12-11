@@ -3,7 +3,8 @@ branch: main
 runtime: org.gnome.Sdk            # SDK runtime provides development tools in both flavors:
                                   # sandbox ships git/gcc/make/python3 natively; SDK declares the
                                   # [Extension org.freedesktop.Sdk.Extension] mount point (/usr/lib/sdk),
-                                  # so node24/rust-stable mount at runtime via FLATPAK_ENABLE_SDK_EXT.
+                                  # compatible installed extensions mount there at runtime; the app
+                                  # activates their command paths via FLATPAK_ENABLE_SDK_EXT.
                                   # Precedent: org.gnome.Builder (runtime org.gnome.Sdk).
 runtime-version: "51"         # GNOME 51 SDK provides the required webkit2gtk-4.1 ABI
 sdk: org.gnome.Sdk
@@ -12,6 +13,7 @@ sdk-extensions:               # fd extensions are compatible with GNOME SDK
   - org.freedesktop.Sdk.Extension.node24
 command: lumo-desktop
 finish-args:
+  - --env=FLATPAK_ENABLE_SDK_EXT=*
   - --share=ipc
   - --share=network
   - --socket=wayland
@@ -45,6 +47,7 @@ modules:
       - node scripts/build-webview.mjs
       - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/lumo-desktop -t "${FLATPAK_DEST}/bin/"
+      - install -Dm644 speckitten-fontconfig.conf "${FLATPAK_DEST}/etc/fonts/local.conf"
       - install -Dm644 io.github.specarchitect.speckitten.desktop -t "${FLATPAK_DEST}/share/applications/"
       - install -Dm644 io.github.specarchitect.speckitten.metainfo.xml -t "${FLATPAK_DEST}/share/metainfo/"
       - install -Dm644 LICENSE -t "${FLATPAK_DEST}/share/licenses/io.github.specarchitect.speckitten/"
@@ -66,6 +69,10 @@ modules:
       - type: patch
         path: secret-portal.patch
       - type: patch
+        path: sdk-command-path.patch
+      - type: patch
+        path: external-chrome.patch
+      - type: patch
         path: speckitten-identity.patch
       - type: dir
         path: branding/icons
@@ -76,6 +83,8 @@ modules:
         dest-filename: lumo-mark.svg
       - type: file
         path: BRANDING.md
+      - type: file
+        path: speckitten-fontconfig.conf
       - type: file
         path: io.github.specarchitect.speckitten.desktop
       - type: file

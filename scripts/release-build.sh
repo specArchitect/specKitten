@@ -22,7 +22,8 @@ if len(modules) != 1:
     raise SystemExit("FATAL: expected one application module")
 module = modules[0]
 patches = [s.get("path") for s in module.get("sources", []) if s.get("type") == "patch"]
-expected = ["disable-updater.patch", "single-instance-dbus.patch", "about-build.patch", "secret-portal.patch"]
+expected = ["disable-updater.patch", "single-instance-dbus.patch", "about-build.patch", "secret-portal.patch",
+            "sdk-command-path.patch", "external-chrome.patch"]
 if flavor == "extended":
     series = sorted(p.relative_to(code).as_posix() for p in (code / "extended").glob("*.patch"))
     selected = ["extended/" + name for name in (

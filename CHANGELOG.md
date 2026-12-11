@@ -9,6 +9,13 @@
 ### Changed
 
 - Move both flavors to the supported GNOME 51 SDK runtime, retaining the built-in desktop development tools and optional Node 24 and Rust extensions.
+- Connect the standard Chrome DevTools connector to external Chrome in debug mode on the local port 9222 by default, without a custom MCP entry.
+
+### Fixed
+
+- Prevent blank-window startup hangs when system font caches contain WOFF/WOFF2 entries without family names.
+- Correctly report unavailable secure storage when the Secret portal is absent, without prompting to unlock the keyring.
+- Automatically discover installed SDK extension commands, including Node's npm and npx, and pass their paths to connector processes without manual PATH setup.
 
 ### Security
 

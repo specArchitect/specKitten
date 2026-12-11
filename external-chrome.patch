@@ -1,0 +1,307 @@
+--- a/webview/pages/settings/index.js
++++ b/webview/pages/settings/index.js
+@@ -137,7 +137,7 @@
+             transport: 'stdio',
+             command: 'npx',
+             // Keep the version in step with CHROME_DEVTOOLS_MCP_PACKAGE in mcp/migrations.rs.
+-            args: ['-y', 'chrome-devtools-mcp@1.13.0', "--no-usage-statistics"],
++            args: ['-y', 'chrome-devtools-mcp@1.13.0', '--browser-url=http://127.0.0.1:9222', '--no-usage-statistics'],
+             auth: 'none',
+             browserOptions: true,
+         },
+@@ -1553,14 +1553,57 @@
+         );
+     }
+
+-    function mcpBrowserArgs(preset) {
+-        const args = [...preset.args];
+-        if (document.getElementById('mcp-headless')?.checked) args.push('--headless');
+-        if (document.getElementById('mcp-slim')?.checked) args.push('--slim');
+-        const browserId = document.getElementById('mcp-browser')?.value;
+-        const browser = chromiumBrowsers.find(b => b.id === browserId);
+-        if (browser) {
+-            args.push('--executablePath', browser.executable, '--userDataDir', browser.user_data_dir);
++    function mcpBrowserArgValue(args, names) {
++        for (const [i, arg] of args.entries()) {
++            for (const name of names) {
++                if (arg === name) return args[i + 1];
++                if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1);
++            }
++        }
++    }
++
++    function mcpBrowserSelection(server) {
++        if (!server) return 'external';
++        if (server.command !== 'npx') return 'saved';
++        const args = server.args || [];
++        const url = mcpBrowserArgValue(args, ['--browser-url', '--browserUrl', '-u']);
++        if (url === 'http://127.0.0.1:9222') return 'external';
++        if (url || mcpBrowserArgValue(args, ['--wsEndpoint', '--ws-endpoint', '-w'])
++            || args.some(arg => /^(--autoConnect|--auto-connect)(=|$)/.test(arg))) return 'saved';
++        const executable = mcpBrowserArgValue(args, ['--executablePath', '--executable-path', '-e']);
++        if (executable) return chromiumBrowsers.find(b => b.executable === executable)?.id || 'saved';
++        const channel = mcpBrowserArgValue(args, ['--channel']);
++        return channel && channel !== 'stable' ? 'saved' : 'chrome';
++    }
++
++    function mcpBrowserArgs(preset, server) {
++        const original = server?.args || preset.args;
++        const browserId = document.getElementById('mcp-browser')?.value || mcpBrowserSelection(server);
++        const headless = document.getElementById('mcp-headless');
++        const slim = document.getElementById('mcp-slim');
++        let args = [...original];
++        if (browserId !== mcpBrowserSelection(server)) {
++            // Changing the browser chooses a fresh preset, not a mixture of attach and launch flags.
++            args = preset.args.filter(arg => !arg.startsWith('--browser-url='));
++            if (browserId === 'external') {
++                args.splice(2, 0, '--browser-url=http://127.0.0.1:9222');
++            } else if (browserId === 'chrome') {
++                // Persist an explicit launch choice so the default migration never changes it back.
++                args.push('--channel=stable');
++            } else {
++                const browser = chromiumBrowsers.find(b => b.id === browserId);
++                if (browser) args.push('--executablePath', browser.executable, '--userDataDir', browser.user_data_dir);
++            }
++            if (browserId !== 'external' && headless?.checked) args.push('--headless');
++            if (slim?.checked) args.push('--slim');
++        } else {
++            // Reconnecting must retain explicit attach URLs, custom flags and launch/profile choices.
++            for (const [flag, control] of [['--headless', headless], ['--slim', slim]]) {
++                if (control && !control.disabled && control.checked !== original.includes(flag)) {
++                    args = args.filter(arg => arg !== flag);
++                    if (control.checked) args.push(flag);
++                }
++            }
+         }
+         return args;
+     }
+@@ -1568,18 +1611,27 @@
+     function renderMcpStdioPresetAuth(container, preset, server, connected) {
+         const args = createFieldRow('Args', ((server?.args) || preset.args || []).join(' '), 'field-value-mono');
+         container.replaceChildren(
+-            infoParagraph('Runs locally on this device — no credentials to enter.'),
+-            createFieldRow('Command', preset.command, 'field-value-mono'),
++            infoParagraph(preset.browserOptions
++                ? 'Requires the compatible Node SDK extension to be installed and enabled; npx runs inside the Flatpak.'
++                : 'Runs locally on this device — no credentials to enter.'),
++            createFieldRow('Command', preset.browserOptions ? (server?.command || preset.command) : preset.command, 'field-value-mono'),
+             args
+         );
+         if (!preset.browserOptions || connected) return;
+         const select = document.createElement('select');
+         select.id = 'mcp-browser';
+-        for (const browser of [{ id: 'chrome', label: 'Google Chrome' }, ...chromiumBrowsers]) {
++        const selected = mcpBrowserSelection(server);
++        const choices = [
++            { id: 'external', label: 'External host Chrome (debug mode)' },
++            { id: 'chrome', label: 'Google Chrome' },
++            ...chromiumBrowsers,
++        ];
++        if (selected === 'saved') choices.push({ id: 'saved', label: 'Saved browser configuration' });
++        for (const browser of choices) {
+             const option = document.createElement('option');
+             option.value = browser.id;
+             option.textContent = browser.label;
+-            option.selected = Boolean(browser.executable) && Boolean(server?.args?.includes(browser.executable));
++            option.selected = browser.id === selected;
+             select.appendChild(option);
+         }
+         const headless = checkboxGroup({
+@@ -1595,17 +1647,29 @@
+         const command = args.previousSibling;
+         container.insertBefore(formFieldWithControl('Browser', select), command);
+         container.insertBefore(
+-            infoParagraph('Only Google Chrome is officially supported by Chrome DevTools MCP. Other Chromium browsers may not work fully.'),
++            infoParagraph('Start external Chrome yourself with remote debugging on 127.0.0.1:9222 and a dedicated non-default profile. The app only connects; it does not launch or close a host browser. Local processes can control that debug profile, so do not use it for sensitive browsing.'),
++            command
++        );
++        container.insertBefore(
++            infoParagraph('Google Chrome and detected Chromium choices launch inside the sandbox and require an available browser there. Only Google Chrome is officially supported by Chrome DevTools MCP.'),
+             command
+         );
+         container.insertBefore(headless, command);
+         container.insertBefore(slim, command);
+         const showArgs = () => {
+-            args.lastChild.textContent = mcpBrowserArgs(preset).join(' ');
++            const savedAttach = selected === 'saved' && (
++                mcpBrowserArgValue(server?.args || [], ['--browser-url', '--browserUrl', '-u', '--wsEndpoint', '--ws-endpoint', '-w'])
++                || server?.args?.some(arg => /^(--autoConnect|--auto-connect)(=|$)/.test(arg))
++            );
++            const attaching = select.value === 'external' || (select.value === 'saved' && savedAttach);
++            headless.querySelector('input').disabled = Boolean(attaching);
++            headless.style.display = attaching ? 'none' : '';
++            args.lastChild.textContent = mcpBrowserArgs(preset, server).join(' ');
+         };
+         select.onchange = showArgs;
+         headless.querySelector('input').onchange = showArgs;
+         slim.querySelector('input').onchange = showArgs;
++        showArgs();
+     }
+
+     function renderMcpByoAuth(container, preset, server) {
+@@ -2270,7 +2334,7 @@
+                             },
+                         });
+                     } else if (preset && preset.transport === 'stdio' && !connected) {
+-                        const env = {};
++                        const env = preset.browserOptions ? { ...server?.env } : {};
+                         if (preset.subdomain) {
+                             const subdomain = zendeskSubdomain(document.getElementById('mcp-subdomain')?.value || '');
+                             if (!subdomain) {
+@@ -2284,9 +2348,10 @@
+                                 id: preset.server_id,
+                                 display_name: preset.name,
+                                 transport: 'stdio',
+-                                command: preset.command,
+-                                args: preset.browserOptions ? mcpBrowserArgs(preset) : preset.args,
++                                command: preset.browserOptions ? (server?.command || preset.command) : preset.command,
++                                args: preset.browserOptions ? mcpBrowserArgs(preset, server) : preset.args,
+                                 env,
++                                ...(preset.browserOptions && server?.secret_env ? { secret_env: server.secret_env } : {}),
+                             },
+                         });
+                     } else if (preset && preset.auth === 'headers' && !connected) {
+--- a/src-tauri/src/tools/connectors/mcp/migrations.rs
++++ b/src-tauri/src/tools/connectors/mcp/migrations.rs
+@@ -25,12 +25,18 @@
+ /// Mirrors the `mcp-chrome-devtools` preset in `webview/pages/settings/index.js`.
+ pub const CHROME_DEVTOOLS_MCP_PACKAGE: &str = "chrome-devtools-mcp@1.13.0";
+
+-/// Moves the saved Chrome DevTools server to the pinned package version, leaving its other
+-/// arguments alone. Returns whether it changed anything.
++/// Pins the saved Chrome DevTools package and upgrades only unchanged standard presets to
++/// external Chrome. Explicit launch/attach configurations remain intact. Returns whether changed.
+ pub fn migrate_chrome_devtools_pin(servers: &mut [McpServerConfig]) -> bool {
+     let mut changed = false;
+     for server in servers.iter_mut().filter(|s| s.id == "chrome-devtools") {
+-        if let McpTransport::Stdio { command, args, .. } = &mut server.transport {
++        if let McpTransport::Stdio {
++            command,
++            args,
++            env,
++            secret_env,
++        } = &mut server.transport
++        {
+             if command != "npx" {
+                 continue;
+             }
+@@ -40,9 +46,119 @@
+                     changed = true;
+                 }
+             }
++            if env.is_empty() && secret_env.is_empty() {
++                changed |= migrate_chrome_devtools_default(args);
++            }
+         }
+     }
+     changed
++}
++
++/// Only an unchanged standard preset (optionally with basic tools) adopts external Chrome.
++/// Explicit launch flags, attach endpoints, commands and environments remain the user's choice.
++fn migrate_chrome_devtools_default(args: &mut Vec<String>) -> bool {
++    let default = ["-y", CHROME_DEVTOOLS_MCP_PACKAGE, "--no-usage-statistics"];
++    if args.iter().map(String::as_str).eq(default)
++        || args
++            .iter()
++            .map(String::as_str)
++            .eq(default.into_iter().chain(["--slim"]))
++    {
++        args.insert(2, "--browser-url=http://127.0.0.1:9222".into());
++        return true;
++    }
++    false
++}
++
++#[cfg(test)]
++mod external_chrome_tests {
++    use super::*;
++    use std::collections::HashMap;
++
++    fn server(id: &str, command: &str, extra: &[&str]) -> McpServerConfig {
++        McpServerConfig {
++            id: id.into(),
++            display_name: "Chrome DevTools".into(),
++            description: None,
++            transport: McpTransport::Stdio {
++                command: command.into(),
++                args: ["-y", CHROME_DEVTOOLS_MCP_PACKAGE, "--no-usage-statistics"]
++                    .into_iter()
++                    .chain(extra.iter().copied())
++                    .map(str::to_string)
++                    .collect(),
++                env: HashMap::new(),
++                secret_env: vec![],
++            },
++        }
++    }
++
++    #[test]
++    fn chrome_devtools_default_migrates_once_including_basic_tools_and_an_old_pin() {
++        for basic in [false, true] {
++            let extra = if basic { vec!["--slim"] } else { vec![] };
++            let mut servers = vec![server("chrome-devtools", "npx", &extra)];
++            if let McpTransport::Stdio { args, .. } = &mut servers[0].transport {
++                args[1] = "chrome-devtools-mcp@1.9.0".into();
++            }
++            assert!(migrate_chrome_devtools_pin(&mut servers));
++            let McpTransport::Stdio { args, .. } = &servers[0].transport else {
++                panic!()
++            };
++            let mut expected = vec![
++                "-y",
++                CHROME_DEVTOOLS_MCP_PACKAGE,
++                "--browser-url=http://127.0.0.1:9222",
++                "--no-usage-statistics",
++            ];
++            if basic {
++                expected.push("--slim");
++            }
++            assert_eq!(args, &expected);
++            assert!(!migrate_chrome_devtools_pin(&mut servers));
++        }
++    }
++
++    #[test]
++    fn chrome_devtools_explicit_launch_attach_and_custom_options_survive_reload() {
++        let mut servers = vec![
++            server("other", "npx", &[]),
++            server("chrome-devtools", "/custom/npx", &[]),
++            server("chrome-devtools", "npx", &["--channel=stable"]),
++            server("chrome-devtools", "npx", &["--headless"]),
++            server(
++                "chrome-devtools",
++                "npx",
++                &["--executablePath", "/sandbox/chromium"],
++            ),
++            server("chrome-devtools", "npx", &["--userDataDir=/sandbox/profile"]),
++            server(
++                "chrome-devtools",
++                "npx",
++                &["--browser-url", "http://127.0.0.1:9333"],
++            ),
++            server(
++                "chrome-devtools",
++                "npx",
++                &["--wsEndpoint=ws://127.0.0.1:9333/devtools/browser/id"],
++            ),
++            server("chrome-devtools", "npx", &["--autoConnect"]),
++            server("chrome-devtools", "npx", &["--custom-option"]),
++        ];
++        let mut environment = server("chrome-devtools", "npx", &[]);
++        if let McpTransport::Stdio { env, .. } = &mut environment.transport {
++            env.insert("PATH".into(), "/explicit/bin".into());
++        }
++        servers.push(environment);
++        let mut secret = server("chrome-devtools", "npx", &[]);
++        if let McpTransport::Stdio { secret_env, .. } = &mut secret.transport {
++            secret_env.push("TOKEN".into());
++        }
++        servers.push(secret);
++        let before = serde_json::to_value(&servers).unwrap();
++        assert!(!migrate_chrome_devtools_pin(&mut servers));
++        assert_eq!(serde_json::to_value(&servers).unwrap(), before);
++    }
+ }
+
+ /// Atlassian removes the v1 endpoints in March 2027.

@@ -1,0 +1,212 @@
+--- a/src-tauri/src/tools/command_path.rs
++++ b/src-tauri/src/tools/command_path.rs
+@@ -6,6 +6,8 @@
+ //! user's login shell, probed on the first stdio spawn or shell command. On Windows the process
+ //! `PATH` is already the user's, but there is no executable bit and `npx` names no file — only
+ //! `npx.cmd` — so a bare command is matched against `PATHEXT`.
++//!
++//! Modified 2026-12-11: retain Flatpak PATH and discover selected SDK commands.
+
+ use std::path::PathBuf;
+
+@@ -168,10 +170,200 @@
+     }
+
+     async fn discover() -> Vec<PathBuf> {
++        #[cfg(target_os = "linux")]
++        if Path::new("/.flatpak-info").is_file() {
++            return flatpak_dirs(
++                Path::new("/usr/lib/sdk"),
++                std::env::var("FLATPAK_ENABLE_SDK_EXT").ok().as_deref(),
++                &std::env::var("PATH").unwrap_or_default(),
++            )
++            .await;
++        }
+         match probe_login_shell_path().await {
+             Some(dirs) if !dirs.is_empty() => dirs,
+             _ => fallback_dirs(),
+         }
++    }
++
++    /// Flatpak's inherited PATH is authoritative; SDK activation only appends to it.
++    /// The fixed runtime tree is read-only, unlike user shell startup files.
++    #[cfg(target_os = "linux")]
++    async fn flatpak_dirs(sdk_root: &Path, selection: Option<&str>, inherited: &str) -> Vec<PathBuf> {
++        let mut dirs = search_dirs_from_path(inherited);
++        for extension in selected_sdk_dirs(sdk_root, selection) {
++            let discovered = probe_sdk_path(&extension).await.unwrap_or_default();
++            if discovered.is_empty() {
++                let bin = extension.join("bin");
++                if contained_sdk_dir(&bin, &extension) {
++                    dirs.push(bin);
++                }
++            } else {
++                dirs.extend(discovered);
++            }
++        }
++        let mut seen = HashSet::new();
++        dirs.retain(|dir| seen.insert(dir.clone()));
++        dirs
++    }
++
++    #[cfg(target_os = "linux")]
++    fn selected_sdk_dirs(root: &Path, selection: Option<&str>) -> Vec<PathBuf> {
++        let Some(selection) = selection.filter(|selection| !selection.is_empty()) else {
++            return Vec::new();
++        };
++        // Never follow the SDK root into a user-controlled tree.
++        if !root.is_absolute() || root.canonicalize().ok().as_deref() != Some(root) {
++            return Vec::new();
++        }
++        let names = if selection == "*" {
++            let mut names = std::fs::read_dir(root)
++                .into_iter()
++                .flatten()
++                .filter_map(Result::ok)
++                .filter_map(|entry| entry.file_name().into_string().ok())
++                .collect::<Vec<_>>();
++            names.sort();
++            names
++        } else {
++            selection
++                .split(',')
++                .map(|name| name.trim().to_string())
++                .collect()
++        };
++        let mut seen = HashSet::new();
++        names
++            .into_iter()
++            .filter(|name| {
++                !name.is_empty()
++                    && name != "."
++                    && name != ".."
++                    && name.bytes().all(|byte| {
++                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
++                    })
++            })
++            .filter_map(|name| root.join(name).canonicalize().ok())
++            // Only direct, installed extension directories, including contained aliases.
++            .filter(|dir| dir.parent() == Some(root) && dir.is_dir())
++            .filter(|dir| seen.insert(dir.clone()))
++            .collect()
++    }
++
++    #[cfg(target_os = "linux")]
++    fn contained_sdk_dir(dir: &Path, extension: &Path) -> bool {
++        dir.is_absolute()
++            && dir.is_dir()
++            && dir.canonicalize().is_ok_and(|path| path.starts_with(extension))
++    }
++
++    /// ProcessSession supplies group-wide start_kill; Tokio's KillOnDrop alone kills only the
++    /// shell on Linux. Keep this guard alive across every await, including cancellation.
++    #[cfg(target_os = "linux")]
++    struct SdkProbeChild {
++        child: Box<dyn process_wrap::tokio::ChildWrapper>,
++        stopped: bool,
++    }
++
++    #[cfg(target_os = "linux")]
++    impl SdkProbeChild {
++        const REAP_TIMEOUT: Duration = Duration::from_secs(1);
++
++        fn stop_group(&mut self) -> std::io::Result<()> {
++            if self.stopped {
++                return Ok(());
++            }
++            match self.child.start_kill() {
++                Ok(()) => {}
++                // Linux ESRCH: the session and its descendants have already exited.
++                Err(error) if error.raw_os_error() == Some(3) => {}
++                Err(error) => return Err(error),
++            }
++            self.stopped = true;
++            Ok(())
++        }
++
++        async fn finish(&mut self) -> std::io::Result<()> {
++            self.stop_group()?;
++            match tokio::time::timeout(Self::REAP_TIMEOUT, self.child.wait()).await {
++                Ok(Ok(_)) => Ok(()),
++                // Linux ECHILD: another completed wait has already reaped the child.
++                Ok(Err(error)) if error.raw_os_error() == Some(10) => Ok(()),
++                Ok(Err(error)) => Err(error),
++                Err(_) => Err(std::io::Error::new(
++                    std::io::ErrorKind::TimedOut,
++                    "SDK probe process-group reaping timed out",
++                )),
++            }
++        }
++    }
++
++    #[cfg(target_os = "linux")]
++    impl Drop for SdkProbeChild {
++        fn drop(&mut self) {
++            // Cancellation cannot await: signal the whole group synchronously. The underlying
++            // KillOnDrop child also stops/reaps the shell if normal bounded cleanup was skipped.
++            let _ = self.stop_group();
++        }
++    }
++
++    /// Capture PATH only, never arbitrary exports or hook output. The shell reads no profile,
++    /// has no user environment, and cannot resolve hook helper commands through inherited PATH.
++    #[cfg(target_os = "linux")]
++    async fn probe_sdk_path(extension: &Path) -> Option<Vec<PathBuf>> {
++        use tokio::io::AsyncReadExt;
++
++        const MAX_OUTPUT: u64 = 64 * 1024;
++        let hook = extension.join("enable.sh").canonicalize().ok()?;
++        if !hook.starts_with(extension) || !hook.is_file() {
++            return None;
++        }
++        let script = format!(
++            ". \"$1\" >/dev/null 2>&1 || exit 1; printf '%s%s%s' '{BEGIN}' \"$PATH\" '{END}'"
++        );
++        let mut command = Command::new("/bin/sh");
++        command
++            .args(["-c", &script, "sdk-path"])
++            .arg(hook)
++            .env_clear()
++            .env("PATH", "/usr/bin:/bin")
++            .current_dir(extension)
++            .stdin(Stdio::null())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::null());
++        let mut command = CommandWrap::from(command);
++        command.wrap(process_wrap::tokio::KillOnDrop);
++        command.wrap(ProcessSession);
++        let mut child = SdkProbeChild {
++            child: command.spawn().ok()?,
++            stopped: false,
++        };
++        let mut stdout = Vec::new();
++        let pipe = child.child.stdout().take();
++        let result = tokio::time::timeout(PROBE_TIMEOUT, async {
++            let read = async {
++                let pipe = pipe.ok_or_else(|| std::io::Error::other("missing SDK probe pipe"))?;
++                pipe.take(MAX_OUTPUT + 1).read_to_end(&mut stdout).await?;
++                if stdout.len() as u64 > MAX_OUTPUT {
++                    return Err(std::io::Error::other("SDK probe output limit exceeded"));
++                }
++                Ok(())
++            };
++            tokio::try_join!(child.child.wait(), read)
++        })
++        .await;
++        // Stop leftover helpers even on success. A kill/reap failure rejects the probe rather
++        // than accepting its PATH or waiting indefinitely; the guard covers early returns too.
++        child.finish().await.ok()?;
++        let (status, ()) = result.ok()?.ok()?;
++        if !status.success() {
++            return None;
++        }
++        let stdout = std::str::from_utf8(&stdout).ok()?;
++        Some(
++            dirs_from_probe_output(stdout)?
++                .into_iter()
++                .filter(|dir| contained_sdk_dir(dir, extension))
++                .collect(),
++        )
+     }
+
+     /// Runs the user's login shell to read its `PATH`, returning the search directories parsed
